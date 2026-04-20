@@ -7,7 +7,9 @@ Eat Smart is an AI-powered nutrition decision assistant — not a calorie tracke
 - **Frontend**: Expo (React Native) SDK 54, expo-router file-based routing, AsyncStorage, **react-native-svg** (circular rings), **expo-linear-gradient** (orbs/button gradients), **expo-camera** (barcode scanner)
 - **Backend**: FastAPI + Motor (MongoDB async driver) + httpx (Open Food Facts lookup)
 - **DB**: MongoDB (local)
-- **AI**: Claude Sonnet 4.5 via `emergentintegrations` + `EMERGENT_LLM_KEY`
+- **AI**: Two-layer setup via `emergentintegrations` + `EMERGENT_LLM_KEY`
+  - **Claude Sonnet 4.5** → per-food nutrition resolver (calories, macros, base score) for Journal + Compare inputs
+  - **OpenAI gpt-4.1-mini** → dedicated Compare recommendation engine (calibrated score /10 for each food + 1–2 line reasoning + 1 actionable suggestion, returned as strict JSON). Graceful rule-based fallback if API fails (sets `ai_source: "fallback"` in response)
 - **Barcode source**: Open Food Facts free API (world.openfoodfacts.org) with AI fallback
 - **Auth**: JWT (email/password) with bcrypt, 30-day tokens
 
@@ -71,7 +73,7 @@ Register or sign-in with email + password. Default mode = register. Redirects to
 | PUT | /user/preferences | Edit profile |
 | POST | /food/lookup | AI resolve single food + score |
 | POST | /food/barcode | Open Food Facts lookup → nutrition + score (AI fallback) |
-| POST | /food/compare | AI compare two foods, return winner |
+| POST | /food/compare | Claude resolves both foods → **OpenAI gpt-4.1-mini** generates structured AI Recommendation (scores, reasoning, suggestion) with rule-based fallback |
 | POST | /choice/log | Record calories saved |
 | POST | /journal | Add meal entry from free text (AI) |
 | POST | /journal/direct | Add pre-resolved FoodNutrition (scanner flow) |

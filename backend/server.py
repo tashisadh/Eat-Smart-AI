@@ -97,6 +97,11 @@ class CompareResponse(BaseModel):
     food_a: FoodNutrition
     food_b: FoodNutrition
     winner: str  # "a" | "b" | "tie"
+    ai_reasoning: Optional[str] = None
+    ai_suggestion: Optional[str] = None
+    ai_score_a: Optional[int] = None  # OpenAI-calibrated score (overrides display if present)
+    ai_score_b: Optional[int] = None
+    ai_source: str = "openai"  # "openai" | "fallback"
 
 class JournalAddIn(BaseModel):
     query: str  # free text
@@ -435,18 +440,134 @@ async def food_compare(data: CompareIn, user=Depends(get_current_user)):
         ai_food_lookup(data.food_a.strip(), ctx),
         ai_food_lookup(data.food_b.strip(), ctx),
     )
-    if a.score > b.score:
+
+    # Dedicated OpenAI gpt-4.1-mini recommendation engine
+    rec = await openai_compare_recommendation(a, b, ctx)
+    source = "openai"
+    if not rec:
+        rec = _fallback_recommendation(a, b, ctx)
+        source = "fallback"
+
+    # Use OpenAI-calibrated scores to decide winner
+    sa = rec.get("score_a", a.score)
+    sb = rec.get("score_b", b.score)
+    if sa > sb:
         winner = "a"
-    elif b.score > a.score:
+    elif sb > sa:
         winner = "b"
     else:
-        # tie-breaker: lower calories wins for weight_loss, higher for weight_gain
         goal = ctx.get("goal") or "maintenance"
         if goal == "weight_gain":
             winner = "a" if a.calories > b.calories else ("b" if b.calories > a.calories else "tie")
         else:
             winner = "a" if a.calories < b.calories else ("b" if b.calories < a.calories else "tie")
-    return CompareResponse(food_a=a, food_b=b, winner=winner)
+
+    # Override the per-food scores for UI with the AI-calibrated ones
+    a.score = int(sa)
+    a.score_color = score_to_color(a.score)
+    b.score = int(sb)
+    b.score_color = score_to_color(b.score)
+
+    return CompareResponse(
+        food_a=a,
+        food_b=b,
+        winner=winner,
+        ai_reasoning=rec.get("reasoning"),
+        ai_suggestion=rec.get("suggestion"),
+        ai_score_a=int(sa),
+        ai_score_b=int(sb),
+        ai_source=source,
+    )
+
+async def openai_compare_recommendation(a: FoodNutrition, b: FoodNutrition, ctx: dict) -> Optional[dict]:
+    """Call OpenAI gpt-4.1-mini to generate the AI Recommendation payload.
+    Returns dict with score_a, score_b, reasoning, suggestion — or None on failure."""
+    goal = ctx.get("goal") or "maintenance"
+    diet = ctx.get("diet") or "any"
+    try:
+        from emergentintegrations.llm.chat import LlmChat, UserMessage
+        system = (
+            "You are a concise nutrition coach. Always respond with STRICT JSON only — no markdown, no code fences, no preamble."
+        )
+        prompt = f"""Compare these two foods for a user whose goal is {goal} (diet={diet}).
+
+FOOD A: {a.name} ({a.quantity_desc}) — {a.calories} kcal, {a.protein_g}g P / {a.carbs_g}g C / {a.fat_g}g F, processed_level={a.processed_level}
+FOOD B: {b.name} ({b.quantity_desc}) — {b.calories} kcal, {b.protein_g}g P / {b.carbs_g}g C / {b.fat_g}g F, processed_level={b.processed_level}
+
+Evaluate based on: calories, processing level, and overall health impact relative to the goal.
+
+Return ONLY this JSON shape:
+{{
+  "score_a": <int 1-10 for FOOD A given goal={goal}>,
+  "score_b": <int 1-10 for FOOD B given goal={goal}>,
+  "reasoning": "<1-2 short lines explaining which is better and why, max 160 chars, no markdown>",
+  "suggestion": "<one actionable tip the user can apply today, max 120 chars>"
+}}
+
+Scoring rubric (align scores to the goal):
+- 8-10: whole food, nutrient-dense, aligned with goal
+- 4-7: moderate — processed but nutritious OR whole but misaligned with goal
+- 1-3: ultra-processed, refined sugars/carbs, works against the goal"""
+        chat = LlmChat(
+            api_key=EMERGENT_LLM_KEY,
+            session_id=f"cmp-{uuid.uuid4()}",
+            system_message=system,
+        ).with_model("openai", "gpt-4.1-mini")
+        resp = await chat.send_message(UserMessage(text=prompt))
+        data = _extract_json(resp)
+        sa = max(1, min(10, int(data.get("score_a", a.score))))
+        sb = max(1, min(10, int(data.get("score_b", b.score))))
+        reasoning = str(data.get("reasoning") or "").strip()[:200]
+        suggestion = str(data.get("suggestion") or "").strip()[:160]
+        if not reasoning or not suggestion:
+            return None
+        return {"score_a": sa, "score_b": sb, "reasoning": reasoning, "suggestion": suggestion}
+    except Exception as e:
+        logger.warning(f"openai compare failed: {e}")
+        return None
+
+def _fallback_recommendation(a: FoodNutrition, b: FoodNutrition, ctx: dict) -> dict:
+    """Pure-logic fallback when the AI call fails. Uses the per-food scores from ai_food_lookup + simple heuristics."""
+    goal = ctx.get("goal") or "maintenance"
+    if a.score > b.score:
+        better, worse, winner_name = a, b, a.name
+    elif b.score > a.score:
+        better, worse, winner_name = b, a, b.name
+    else:
+        # Tie-break by calories aligned with goal
+        if goal == "weight_gain":
+            if a.calories >= b.calories:
+                better, worse, winner_name = a, b, a.name
+            else:
+                better, worse, winner_name = b, a, b.name
+        else:
+            if a.calories <= b.calories:
+                better, worse, winner_name = a, b, a.name
+            else:
+                better, worse, winner_name = b, a, b.name
+    reasons = []
+    if worse.processed_level == "ultra_processed" and better.processed_level != "ultra_processed":
+        reasons.append("less processed")
+    if goal == "weight_loss" and better.calories < worse.calories:
+        reasons.append(f"{worse.calories - better.calories} kcal lighter")
+    if goal == "weight_gain" and better.calories > worse.calories:
+        reasons.append("calorie-denser for gain")
+    if better.protein_g > worse.protein_g + 2:
+        reasons.append("more protein")
+    reason_text = ", ".join(reasons) if reasons else "better macro balance for your goal"
+    reasoning = f"{winner_name} is the better pick — {reason_text}."
+    if goal == "weight_loss":
+        suggestion = f"Pair {winner_name} with extra veggies to stay full longer."
+    elif goal == "weight_gain":
+        suggestion = f"Add a healthy fat or protein side to {winner_name} to boost calories."
+    else:
+        suggestion = f"Stick with {winner_name} today and keep portions mindful."
+    return {
+        "score_a": a.score,
+        "score_b": b.score,
+        "reasoning": reasoning,
+        "suggestion": suggestion,
+    }
 
 # ----------- Journal -----------
 @api_router.post("/journal", response_model=JournalEntry)

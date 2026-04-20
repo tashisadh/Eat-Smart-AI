@@ -130,6 +130,30 @@ export default function Compare() {
                 </View>
               )}
 
+              {/* AI Recommendation */}
+              {(result.ai_reasoning || result.ai_suggestion) && (
+                <View style={styles.aiCard} testID="ai-recommendation">
+                  <View style={styles.aiHeader}>
+                    <View style={styles.aiBadge}>
+                      <Ionicons name="sparkles" size={12} color={colors.bg} />
+                      <Text style={styles.aiBadgeText}>AI RECOMMENDATION</Text>
+                    </View>
+                    {result.ai_source === 'fallback' && (
+                      <Text style={styles.aiFallback}>basic logic</Text>
+                    )}
+                  </View>
+                  {result.ai_reasoning && (
+                    <Text style={styles.aiReasoning} testID="ai-reasoning">{result.ai_reasoning}</Text>
+                  )}
+                  {result.ai_suggestion && (
+                    <View style={styles.aiTip} testID="ai-suggestion">
+                      <Ionicons name="bulb-outline" size={16} color={colors.accent} />
+                      <Text style={styles.aiTipText}>{result.ai_suggestion}</Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
               <View style={styles.actionRow}>
                 <TouchableOpacity testID="log-choice-btn" style={styles.secondaryBtn} onPress={logChoice} disabled={logged || result.winner === 'tie'}>
                   <Ionicons name={logged ? 'checkmark-circle' : 'bookmark-outline'} size={18} color={colors.primary} />
@@ -259,6 +283,25 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary, paddingVertical: 14, borderRadius: radius.pill,
   },
   winnerText: { color: colors.bg, fontSize: 15, fontWeight: '800' },
+
+  aiCard: {
+    backgroundColor: 'rgba(22,61,45,0.8)', borderRadius: radius.card,
+    padding: spacing.md, borderWidth: 1, borderColor: 'rgba(142,228,175,0.25)',
+    gap: spacing.sm,
+  },
+  aiHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  aiBadge: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: colors.accent, paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.pill,
+  },
+  aiBadgeText: { color: colors.bg, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  aiFallback: { color: colors.muted, fontSize: 10, fontStyle: 'italic' },
+  aiReasoning: { color: colors.heading, fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  aiTip: {
+    flexDirection: 'row', alignItems: 'flex-start', gap: 8,
+    backgroundColor: colors.primaryLight, padding: 10, borderRadius: radius.input,
+  },
+  aiTipText: { flex: 1, color: colors.heading, fontSize: 13, lineHeight: 18 },
 
   actionRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
   secondaryBtn: {
