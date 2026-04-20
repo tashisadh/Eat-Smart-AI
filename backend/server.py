@@ -27,6 +27,29 @@ JWT_SECRET = os.environ['JWT_SECRET']
 JWT_ALGO = os.environ.get('JWT_ALGO', 'HS256')
 EMERGENT_LLM_KEY = os.environ['EMERGENT_LLM_KEY']
 
+# In-memory cache for compare results: key -> (response_dict, expires_at_ts)
+_COMPARE_CACHE: dict = {}
+_COMPARE_TTL_SECONDS = 600  # 10 minutes
+
+def _cache_key(food_a: str, food_b: str, goal: str, diet: str) -> str:
+    return f"{food_a.strip().lower()}|{food_b.strip().lower()}|{goal}|{diet}"
+
+def _cache_get(key: str):
+    entry = _COMPARE_CACHE.get(key)
+    if not entry:
+        return None
+    resp, expires = entry
+    if datetime.now(timezone.utc).timestamp() > expires:
+        _COMPARE_CACHE.pop(key, None)
+        return None
+    return resp
+
+def _cache_set(key: str, resp_dict: dict):
+    # Simple eviction: keep cache under 500 entries
+    if len(_COMPARE_CACHE) > 500:
+        _COMPARE_CACHE.clear()
+    _COMPARE_CACHE[key] = (resp_dict, datetime.now(timezone.utc).timestamp() + _COMPARE_TTL_SECONDS)
+
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
 
@@ -435,6 +458,21 @@ async def food_compare(data: CompareIn, user=Depends(get_current_user)):
     if not data.food_a.strip() or not data.food_b.strip():
         raise HTTPException(status_code=400, detail="Both foods required")
     ctx = user.get("preferences") or {}
+    goal = ctx.get("goal") or "maintenance"
+    diet = ctx.get("diet") or "any"
+
+    # --- Cache check (10 min TTL) ---
+    ckey = _cache_key(data.food_a, data.food_b, goal, diet)
+    cached = _cache_get(ckey)
+    if cached:
+        logger.info(f"compare cache HIT: {ckey[:60]}")
+        resp_dict = dict(cached)
+        src = str(resp_dict.get("ai_source", "openai"))
+        if "cache" not in src:
+            src = src + "+cache"
+        resp_dict["ai_source"] = src
+        return CompareResponse(**resp_dict)
+
     import asyncio as _a
     a, b = await _a.gather(
         ai_food_lookup(data.food_a.strip(), ctx),
@@ -456,7 +494,6 @@ async def food_compare(data: CompareIn, user=Depends(get_current_user)):
     elif sb > sa:
         winner = "b"
     else:
-        goal = ctx.get("goal") or "maintenance"
         if goal == "weight_gain":
             winner = "a" if a.calories > b.calories else ("b" if b.calories > a.calories else "tie")
         else:
@@ -468,7 +505,7 @@ async def food_compare(data: CompareIn, user=Depends(get_current_user)):
     b.score = int(sb)
     b.score_color = score_to_color(b.score)
 
-    return CompareResponse(
+    resp = CompareResponse(
         food_a=a,
         food_b=b,
         winner=winner,
@@ -478,6 +515,9 @@ async def food_compare(data: CompareIn, user=Depends(get_current_user)):
         ai_score_b=int(sb),
         ai_source=source,
     )
+    _cache_set(ckey, resp.model_dump())
+    logger.info(f"compare cache STORE: {ckey[:60]}")
+    return resp
 
 async def openai_compare_recommendation(a: FoodNutrition, b: FoodNutrition, ctx: dict) -> Optional[dict]:
     """Call OpenAI gpt-4.1-mini to generate the AI Recommendation payload.
@@ -500,8 +540,8 @@ Return ONLY this JSON shape:
 {{
   "score_a": <int 1-10 for FOOD A given goal={goal}>,
   "score_b": <int 1-10 for FOOD B given goal={goal}>,
-  "reasoning": "<1-2 short lines explaining which is better and why, max 160 chars, no markdown>",
-  "suggestion": "<one actionable tip the user can apply today, max 120 chars>"
+  "reasoning": "<1-2 short lines in a friendly coach voice that MUST start with 'Given your goal of {goal.replace('_', ' ')}, I'd go with <winner food name>' and then briefly explain why (e.g., 'lighter and less processed', 'more protein', etc.). Max 180 chars. No markdown.>",
+  "suggestion": "<one actionable tip (max 130 chars) to apply today. Speak directly to the user using 'you' or 'your'.>"
 }}
 
 Scoring rubric (align scores to the goal):
@@ -529,12 +569,12 @@ Scoring rubric (align scores to the goal):
 def _fallback_recommendation(a: FoodNutrition, b: FoodNutrition, ctx: dict) -> dict:
     """Pure-logic fallback when the AI call fails. Uses the per-food scores from ai_food_lookup + simple heuristics."""
     goal = ctx.get("goal") or "maintenance"
+    goal_h = goal.replace("_", " ")
     if a.score > b.score:
         better, worse, winner_name = a, b, a.name
     elif b.score > a.score:
         better, worse, winner_name = b, a, b.name
     else:
-        # Tie-break by calories aligned with goal
         if goal == "weight_gain":
             if a.calories >= b.calories:
                 better, worse, winner_name = a, b, a.name
@@ -551,15 +591,15 @@ def _fallback_recommendation(a: FoodNutrition, b: FoodNutrition, ctx: dict) -> d
     if goal == "weight_loss" and better.calories < worse.calories:
         reasons.append(f"{worse.calories - better.calories} kcal lighter")
     if goal == "weight_gain" and better.calories > worse.calories:
-        reasons.append("calorie-denser for gain")
+        reasons.append("more calorie-dense for gain")
     if better.protein_g > worse.protein_g + 2:
         reasons.append("more protein")
-    reason_text = ", ".join(reasons) if reasons else "better macro balance for your goal"
-    reasoning = f"{winner_name} is the better pick — {reason_text}."
+    reason_text = " and ".join(reasons) if reasons else "better macro balance for your goal"
+    reasoning = f"Given your goal of {goal_h}, I'd go with {winner_name} — {reason_text}."
     if goal == "weight_loss":
         suggestion = f"Pair {winner_name} with extra veggies to stay full longer."
     elif goal == "weight_gain":
-        suggestion = f"Add a healthy fat or protein side to {winner_name} to boost calories."
+        suggestion = f"Add a healthy fat or protein side to {winner_name} to push calories up."
     else:
         suggestion = f"Stick with {winner_name} today and keep portions mindful."
     return {

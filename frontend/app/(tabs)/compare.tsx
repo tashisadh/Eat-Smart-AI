@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api';
 import CircularProgress from '../../src/CircularProgress';
+import TypingText from '../../src/TypingText';
 import { colors, font, radius, spacing, scoreColor } from '../../src/theme';
 
 const PRESETS = [
@@ -138,17 +139,30 @@ export default function Compare() {
                       <Ionicons name="sparkles" size={12} color={colors.bg} />
                       <Text style={styles.aiBadgeText}>AI RECOMMENDATION</Text>
                     </View>
-                    {result.ai_source === 'fallback' && (
+                    {result.ai_source && result.ai_source.includes('fallback') && (
                       <Text style={styles.aiFallback}>basic logic</Text>
+                    )}
+                    {result.ai_source && result.ai_source.includes('cache') && (
+                      <Text style={styles.aiFallback}>cached</Text>
                     )}
                   </View>
                   {result.ai_reasoning && (
-                    <Text style={styles.aiReasoning} testID="ai-reasoning">{result.ai_reasoning}</Text>
+                    <TypingText
+                      testID="ai-reasoning"
+                      text={result.ai_reasoning}
+                      style={styles.aiReasoning}
+                      speedMs={14}
+                    />
                   )}
                   {result.ai_suggestion && (
                     <View style={styles.aiTip} testID="ai-suggestion">
                       <Ionicons name="bulb-outline" size={16} color={colors.accent} />
-                      <Text style={styles.aiTipText}>{result.ai_suggestion}</Text>
+                      <TypingText
+                        text={result.ai_suggestion}
+                        style={styles.aiTipText}
+                        speedMs={14}
+                        startDelayMs={Math.min(1800, (result.ai_reasoning?.length || 0) * 14 + 200)}
+                      />
                     </View>
                   )}
                 </View>
