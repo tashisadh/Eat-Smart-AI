@@ -4,14 +4,22 @@
 Eat Smart is an AI-powered nutrition decision assistant — not a calorie tracker, but a real-time coach that helps users make smarter food choices using comparisons, color-coded health scoring, and behavioral insights.
 
 ## Tech Stack
-- **Frontend**: Expo (React Native) SDK 54, expo-router file-based routing, AsyncStorage
-- **Backend**: FastAPI + Motor (MongoDB async driver)
+- **Frontend**: Expo (React Native) SDK 54, expo-router file-based routing, AsyncStorage, **react-native-svg** (circular rings), **expo-linear-gradient** (orbs/button gradients), **expo-camera** (barcode scanner)
+- **Backend**: FastAPI + Motor (MongoDB async driver) + httpx (Open Food Facts lookup)
 - **DB**: MongoDB (local)
-- **AI**: Claude Sonnet 4.5 via `emergentintegrations` + `EMERGENT_LLM_KEY` (free-text food → nutrition + score 1-10)
-- **Auth**: JWT (email/password) with bcrypt hashing, 30-day tokens
+- **AI**: Claude Sonnet 4.5 via `emergentintegrations` + `EMERGENT_LLM_KEY`
+- **Barcode source**: Open Food Facts free API (world.openfoodfacts.org) with AI fallback
+- **Auth**: JWT (email/password) with bcrypt, 30-day tokens
 
 ## Theme
-Dark green + mint green. Forest `#0B1F17` background, mint `#8EE4AF` primary, warning `#FFD879`, error `#FF8073`. Colors double as food-score indicators.
+Dark green + mint green. Forest `#0B1F17` background, mint `#8EE4AF` primary, lime accent `#C9F66B`, warning `#FFD879`, error `#FF8073`. Colors double as food-score indicators.
+
+Aesthetic polish:
+- **Auth**: Ambient gradient orbs (mint + lime), gradient leaf logo with glow halo, animated hero/form entrance, tab switcher (Sign in / Create account), show/hide password, "Try the demo account" shortcut, footer credits
+- **Circular rings**: SVG-based with mint→lime gradient strokes (Journal calorie ring, Insights today progress, Compare score circles)
+- **Quick comparisons**: Horizontal chip row on Compare screen (Maggi vs Rotis, Paneer vs Tofu, White vs Brown Rice, Cold drink vs Buttermilk)
+- **Barcode scan button**: Outlined 52×52 chip next to the primary add button in Journal header
+- **Pull-to-refresh**: Journal & Insights
 
 ## Screens & Flow
 
@@ -62,9 +70,11 @@ Register or sign-in with email + password. Default mode = register. Redirects to
 | GET | /auth/me | Current user + BMI + target |
 | PUT | /user/preferences | Edit profile |
 | POST | /food/lookup | AI resolve single food + score |
+| POST | /food/barcode | Open Food Facts lookup → nutrition + score (AI fallback) |
 | POST | /food/compare | AI compare two foods, return winner |
 | POST | /choice/log | Record calories saved |
-| POST | /journal | Add meal entry |
+| POST | /journal | Add meal entry from free text (AI) |
+| POST | /journal/direct | Add pre-resolved FoodNutrition (scanner flow) |
 | GET | /journal?date= | List entries + totals |
 | DELETE | /journal/{id} | Remove entry |
 | GET | /insights/weekly | Weekly dashboard payload |

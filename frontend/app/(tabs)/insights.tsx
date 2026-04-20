@@ -1,9 +1,10 @@
 import { useState, useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, ActivityIndicator, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api';
+import CircularProgress from '../../src/CircularProgress';
 import { colors, font, radius, spacing } from '../../src/theme';
 
 const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -11,9 +12,10 @@ const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 export default function Insights() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = async () => {
-    try { setData(await api.insights()); } finally { setLoading(false); }
+    try { setData(await api.insights()); } finally { setLoading(false); setRefreshing(false); }
   };
   useFocusEffect(useCallback(() => { load(); }, []));
 
@@ -26,27 +28,31 @@ export default function Insights() {
 
   return (
     <SafeAreaView style={styles.c} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={colors.primary} />}
+      >
         <Text style={styles.h1}>Insights</Text>
         <Text style={styles.sub}>7 days · trends · wins</Text>
 
-        {/* Today progress — step-tracker style */}
+        {/* Today progress — circular ring */}
         <View style={styles.heroCard} testID="today-hero">
-          <View style={styles.heroTop}>
-            <View>
-              <Text style={styles.kLabel}>TODAY · CALORIES</Text>
-              <Text style={styles.heroValue}>{data.today_calories}</Text>
-              <Text style={styles.heroTarget}>of {data.target_calories} target</Text>
+          <CircularProgress
+            size={130}
+            strokeWidth={12}
+            progress={data.today_progress_pct / 100}
+            gradientColors={[colors.primary, '#C9F66B']}
+            trackColor={colors.border}
+          >
+            <View style={styles.heroRingCenter}>
+              <Text style={styles.heroRingPct}>{data.today_progress_pct}%</Text>
+              <Text style={styles.heroRingSub}>of goal</Text>
             </View>
-            <View style={styles.ringBig}>
-              <View style={styles.ringBigInnerWrap}>
-                <View style={[styles.ringBigFill, { width: `${data.today_progress_pct}%` }]} />
-              </View>
-              <Text style={styles.ringBigPct}>{data.today_progress_pct}%</Text>
-            </View>
-          </View>
-          <View style={styles.progressTrack}>
-            <View style={[styles.progressFill, { width: `${data.today_progress_pct}%` }]} />
+          </CircularProgress>
+          <View style={styles.heroInfo}>
+            <Text style={styles.kLabel}>TODAY · CALORIES</Text>
+            <Text style={styles.heroValue}>{data.today_calories}</Text>
+            <Text style={styles.heroTarget}>of {data.target_calories} target</Text>
           </View>
         </View>
 
@@ -142,24 +148,19 @@ const styles = StyleSheet.create({
   kLabel: { ...font.label, color: colors.primary, fontSize: 10 },
 
   heroCard: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.md,
     backgroundColor: colors.card, borderRadius: radius.card,
     padding: spacing.lg, borderWidth: 1, borderColor: colors.border,
   },
-  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  heroValue: { fontSize: 40, fontWeight: '800', color: colors.heading, letterSpacing: -1, marginTop: 4 },
+  heroInfo: { flex: 1 },
+  heroRingCenter: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  heroRingPct: { fontSize: 26, fontWeight: '800', color: colors.heading, letterSpacing: -0.5 },
+  heroRingSub: { fontSize: 10, color: colors.muted, marginTop: -2 },
+  heroValue: { fontSize: 34, fontWeight: '800', color: colors.heading, letterSpacing: -1, marginTop: 4 },
   heroTarget: { ...font.sm, color: colors.muted, marginTop: 2 },
-  ringBig: { alignItems: 'center' },
-  ringBigInnerWrap: {
-    width: 70, height: 12, backgroundColor: colors.bgSecondary,
-    borderRadius: 6, overflow: 'hidden',
-  },
-  ringBigFill: { height: '100%', backgroundColor: colors.primary },
-  ringBigPct: { fontSize: 14, fontWeight: '700', color: colors.primary, marginTop: 6 },
-  progressTrack: {
-    marginTop: spacing.md, height: 10, backgroundColor: colors.bg,
-    borderRadius: 5, overflow: 'hidden',
-  },
-  progressFill: { height: '100%', backgroundColor: colors.primary, borderRadius: 5 },
 
   savedCard: {
     flexDirection: 'row', alignItems: 'center',

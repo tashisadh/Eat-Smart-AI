@@ -6,7 +6,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api';
+import CircularProgress from '../../src/CircularProgress';
 import { colors, font, radius, spacing, scoreColor } from '../../src/theme';
+
+const PRESETS = [
+  { a: '80g Maggi noodles', b: '2 rotis with dal' },
+  { a: '100g paneer', b: '100g tofu' },
+  { a: '1 cup white rice', b: '1 cup brown rice' },
+  { a: 'Cold drink 330ml', b: 'Buttermilk 250ml' },
+];
 
 export default function Compare() {
   const [a, setA] = useState('');
@@ -70,6 +78,26 @@ export default function Compare() {
               value={b} onChangeText={setB}
             />
           </View>
+
+          {/* Quick presets */}
+          {!result && (
+            <View style={styles.presetsWrap}>
+              <Text style={styles.presetsLabel}>QUICK COMPARISONS</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {PRESETS.map((p, i) => (
+                  <TouchableOpacity
+                    key={i}
+                    testID={`preset-${i}`}
+                    style={styles.preset}
+                    onPress={() => { setA(p.a); setB(p.b); }}
+                    activeOpacity={0.85}
+                  >
+                    <Text style={styles.presetText} numberOfLines={1}>{p.a.split(' ').slice(0, 2).join(' ')} vs {p.b.split(' ').slice(0, 2).join(' ')}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            </View>
+          )}
 
           <TouchableOpacity
             testID="compare-btn" style={styles.primaryBtn}
@@ -135,10 +163,18 @@ function ResultCard({ food, isWinner, tag, testID }: any) {
       <Text style={styles.foodQty}>{food.quantity_desc}</Text>
 
       <View style={styles.scoreRow}>
-        <View style={[styles.scoreCircle, { borderColor: sColor }]}>
-          <Text style={[styles.scoreNum, { color: sColor }]}>{food.score}</Text>
-          <Text style={styles.scoreTotal}>/10</Text>
-        </View>
+        <CircularProgress
+          size={80}
+          strokeWidth={6}
+          progress={food.score / 10}
+          color={sColor}
+          trackColor={colors.border}
+        >
+          <View style={styles.scoreCenter}>
+            <Text style={[styles.scoreNum, { color: sColor }]}>{food.score}</Text>
+            <Text style={styles.scoreTotal}>/10</Text>
+          </View>
+        </CircularProgress>
         <View style={styles.macroCol}>
           <Macro label="kcal" value={String(food.calories)} />
           <Macro label="Protein" value={`${food.protein_g}g`} />
@@ -201,12 +237,17 @@ const styles = StyleSheet.create({
   foodQty: { ...font.sm, color: colors.muted, marginTop: 2 },
 
   scoreRow: { flexDirection: 'row', alignItems: 'center', marginTop: spacing.md, gap: spacing.md },
-  scoreCircle: {
-    width: 80, height: 80, borderRadius: 40, borderWidth: 4,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg,
+  scoreCenter: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  scoreNum: { fontSize: 26, fontWeight: '800', lineHeight: 30 },
+  scoreTotal: { fontSize: 10, color: colors.muted, marginTop: -2 },
+
+  presetsWrap: { marginTop: spacing.md },
+  presetsLabel: { ...font.label, color: colors.muted, fontSize: 10, marginBottom: 8 },
+  preset: {
+    paddingHorizontal: 14, paddingVertical: 10, borderRadius: radius.pill,
+    backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
   },
-  scoreNum: { fontSize: 32, fontWeight: '800', lineHeight: 36 },
-  scoreTotal: { fontSize: 11, color: colors.muted, marginTop: -2 },
+  presetText: { color: colors.heading, fontSize: 12, fontWeight: '600' },
 
   macroCol: { flex: 1, gap: 6 },
   macro: { flexDirection: 'row', justifyContent: 'space-between' },

@@ -1,12 +1,13 @@
 import { useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
-  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Modal,
+  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Modal, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api';
+import CircularProgress from '../../src/CircularProgress';
 import { colors, font, radius, spacing, scoreColor } from '../../src/theme';
 
 const MEAL_TYPES = [
@@ -20,6 +21,7 @@ export default function Journal() {
   const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [mealType, setMealType] = useState('lunch');
@@ -31,7 +33,7 @@ export default function Journal() {
       const [d, u] = await Promise.all([api.journalList(), api.me()]);
       setData(d);
       setUser(u);
-    } finally { setLoading(false); }
+    } finally { setLoading(false); setRefreshing(false); }
   };
   useFocusEffect(useCallback(() => { load(); }, []));
 
@@ -67,7 +69,10 @@ export default function Journal() {
 
   return (
     <SafeAreaView style={styles.c} edges={['top']}>
-      <ScrollView contentContainerStyle={styles.scroll}>
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} tintColor={colors.primary} />}
+      >
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
             <Text style={styles.h1}>Journal</Text>
@@ -81,22 +86,34 @@ export default function Journal() {
           </TouchableOpacity>
         </View>
 
-        {/* Calorie ring */}
+        {/* Calorie ring — animated SVG */}
         <View style={styles.calCard} testID="calorie-ring">
-          <View style={styles.ringOuter}>
-            <View style={[styles.ringInner, { height: `${pct}%` }]} />
+          <CircularProgress
+            size={120}
+            strokeWidth={10}
+            progress={pct / 100}
+            gradientColors={[colors.primary, '#C9F66B']}
+            trackColor={colors.border}
+          >
             <View style={styles.ringCenter}>
               <Text style={styles.ringValue}>{consumed}</Text>
               <Text style={styles.ringUnit}>kcal</Text>
             </View>
-          </View>
+          </CircularProgress>
           <View style={styles.calInfo}>
             <Text style={styles.kLabel}>TODAY</Text>
             <Text style={styles.calBig}>{pct}%</Text>
             <Text style={styles.calSub}>of {target} kcal target</Text>
-            <Text style={[styles.calSub, { color: remaining > 0 ? colors.primary : colors.error, fontWeight: '600' }]}>
-              {remaining > 0 ? `${remaining} kcal left` : `${Math.abs(remaining)} over`}
-            </Text>
+            <View style={styles.remainChip}>
+              <Ionicons
+                name={remaining > 0 ? 'flame-outline' : 'warning-outline'}
+                size={13}
+                color={remaining > 0 ? colors.primary : colors.error}
+              />
+              <Text style={[styles.remainText, { color: remaining > 0 ? colors.primary : colors.error }]}>
+                {remaining > 0 ? `${remaining} kcal left` : `${Math.abs(remaining)} over`}
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -217,16 +234,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card, borderRadius: radius.card,
     padding: spacing.lg, borderWidth: 1, borderColor: colors.border,
   },
-  ringOuter: {
-    width: 100, height: 100, borderRadius: 50,
-    borderWidth: 3, borderColor: colors.border,
-    overflow: 'hidden', position: 'relative',
-    backgroundColor: colors.bg,
-  },
-  ringInner: {
-    position: 'absolute', bottom: 0, left: 0, right: 0,
-    backgroundColor: colors.primaryLight,
-  },
   ringCenter: {
     ...StyleSheet.absoluteFillObject,
     alignItems: 'center', justifyContent: 'center',
@@ -234,6 +241,13 @@ const styles = StyleSheet.create({
   ringValue: { fontSize: 22, fontWeight: '800', color: colors.heading },
   ringUnit: { fontSize: 10, color: colors.muted, marginTop: -4 },
   calInfo: { flex: 1 },
+  remainChip: {
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    alignSelf: 'flex-start', marginTop: 8,
+    backgroundColor: colors.primaryLight, paddingHorizontal: 10, paddingVertical: 4,
+    borderRadius: radius.pill,
+  },
+  remainText: { fontSize: 12, fontWeight: '700' },
   kLabel: { ...font.label, color: colors.primary, fontSize: 10 },
   calBig: { fontSize: 36, fontWeight: '800', color: colors.heading, letterSpacing: -1 },
   calSub: { ...font.sm, color: colors.muted, marginTop: 2 },
