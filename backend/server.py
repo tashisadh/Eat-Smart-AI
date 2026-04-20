@@ -5,29 +5,31 @@ from motor.motor_asyncio import AsyncIOMotorClient
 import os
 import logging
 import json
+import re
 from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Optional
 import uuid
-from datetime import datetime, timezone, timedelta, date
+from datetime import datetime, timezone, timedelta
 import bcrypt
 import jwt as pyjwt
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Auth config
 JWT_SECRET = os.environ['JWT_SECRET']
 JWT_ALGO = os.environ.get('JWT_ALGO', 'HS256')
 EMERGENT_LLM_KEY = os.environ['EMERGENT_LLM_KEY']
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
+
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
 
 # ----------- Models -----------
 class UserRegister(BaseModel):
@@ -40,9 +42,10 @@ class UserLogin(BaseModel):
     password: str
 
 class Preferences(BaseModel):
-    goal: Optional[str] = None  # fat_loss | muscle_gain | maintenance
-    diet: Optional[str] = None  # veg | non_veg | vegan | jain | eggetarian
-    budget: Optional[str] = None  # low | medium | high
+    height_cm: Optional[float] = None
+    weight_kg: Optional[float] = None
+    diet: Optional[str] = None  # veg | non_veg | vegan | eggetarian | jain
+    goal: Optional[str] = None  # weight_loss | weight_gain | maintenance
     notifications: bool = True
 
 class UserOut(BaseModel):
@@ -51,52 +54,68 @@ class UserOut(BaseModel):
     name: str
     preferences: Preferences
     onboarded: bool
+    bmi: Optional[float] = None
+    bmi_category: Optional[str] = None
+    daily_calorie_target: Optional[int] = None
 
 class AuthResponse(BaseModel):
     token: str
     user: UserOut
 
-class MealOption(BaseModel):
-    name: str
-    benefit: str
-    short_desc: str
-    est_calories: int
-    prep_time_min: int
-
-class MealSuggestResponse(BaseModel):
-    meal_type: str
-    options: List[MealOption]
-    mindful_prompt: str
-
-class DailyMealPlan(BaseModel):
-    breakfast: MealOption
-    lunch: MealOption
-    dinner: MealOption
-    date: str
-
-class MealDoneIn(BaseModel):
-    meal_type: str  # breakfast | lunch | dinner
-    done: bool
-
-class WaterIn(BaseModel):
-    glasses: int
-
-class JunkIn(BaseModel):
-    had_junk: bool
-
-class TrackerDay(BaseModel):
-    date: str
-    breakfast_done: bool = False
-    lunch_done: bool = False
-    dinner_done: bool = False
-    water_glasses: int = 0
-    had_junk: bool = False
-
 class PrefsUpdate(BaseModel):
-    goal: Optional[str] = None
+    height_cm: Optional[float] = None
+    weight_kg: Optional[float] = None
     diet: Optional[str] = None
-    budget: Optional[str] = None
+    goal: Optional[str] = None
     notifications: Optional[bool] = None
+    name: Optional[str] = None
+
+class FoodLookupIn(BaseModel):
+    query: str  # free text like "2 rotis" or "80g maggi noodles"
+
+class FoodNutrition(BaseModel):
+    name: str
+    quantity_desc: str
+    calories: int
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+    processed_level: str  # whole | minimally | ultra_processed
+    score: int  # 0-10 health score
+    score_color: str  # green | yellow | red
+
+class CompareIn(BaseModel):
+    food_a: str  # free text
+    food_b: str
+
+class CompareResponse(BaseModel):
+    food_a: FoodNutrition
+    food_b: FoodNutrition
+    winner: str  # "a" | "b" | "tie"
+
+class JournalAddIn(BaseModel):
+    query: str  # free text
+    meal_type: str  # breakfast | lunch | snack | dinner
+    date: Optional[str] = None  # YYYY-MM-DD
+
+class JournalEntry(BaseModel):
+    id: str
+    date: str
+    meal_type: str
+    name: str
+    quantity_desc: str
+    calories: int
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+    score: int
+    score_color: str
+    created_at: str
+
+class LogChoiceIn(BaseModel):
+    chosen: FoodNutrition
+    rejected: FoodNutrition
+    date: Optional[str] = None
 
 # ----------- Helpers -----------
 def hash_pw(pw: str) -> str:
@@ -129,30 +148,60 @@ async def get_current_user(authorization: Optional[str] = Header(None)):
         raise HTTPException(status_code=401, detail="User not found")
     return user
 
+def calc_bmi(h_cm: Optional[float], w_kg: Optional[float]):
+    if not h_cm or not w_kg or h_cm <= 0:
+        return None, None
+    h_m = h_cm / 100.0
+    bmi = round(w_kg / (h_m * h_m), 1)
+    if bmi < 18.5:
+        cat = "Underweight"
+    elif bmi < 25:
+        cat = "Healthy"
+    elif bmi < 30:
+        cat = "Overweight"
+    else:
+        cat = "Obese"
+    return bmi, cat
+
+def calc_daily_calories(pref: dict) -> Optional[int]:
+    w = pref.get("weight_kg")
+    goal = pref.get("goal") or "maintenance"
+    if not w:
+        return None
+    base = {"weight_loss": 22, "maintenance": 30, "weight_gain": 35}.get(goal, 30)
+    return int(w * base)
+
 def user_to_out(user_doc) -> UserOut:
     prefs = user_doc.get("preferences") or {}
+    bmi, cat = calc_bmi(prefs.get("height_cm"), prefs.get("weight_kg"))
+    # Dynamically recompute onboarded based on current schema
+    onboarded = bool(
+        prefs.get("height_cm") and prefs.get("weight_kg")
+        and prefs.get("diet") in ("veg", "non_veg", "vegan", "eggetarian", "jain")
+        and prefs.get("goal") in ("weight_loss", "weight_gain", "maintenance")
+    )
     return UserOut(
         id=user_doc["id"],
         email=user_doc["email"],
         name=user_doc["name"],
         preferences=Preferences(**prefs),
-        onboarded=user_doc.get("onboarded", False),
+        onboarded=onboarded,
+        bmi=bmi,
+        bmi_category=cat,
+        daily_calorie_target=calc_daily_calories(prefs),
     )
 
 def today_str() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
-def current_meal_type() -> str:
-    h = datetime.now().hour
-    if 4 <= h < 11:
-        return "breakfast"
-    if 11 <= h < 16:
-        return "lunch"
-    if 16 <= h < 19:
-        return "snack"
-    return "dinner"
+def score_to_color(score: int) -> str:
+    if score >= 7:
+        return "green"
+    if score >= 4:
+        return "yellow"
+    return "red"
 
-# ----------- Auth Routes -----------
+# ----------- Auth -----------
 @api_router.post("/auth/register", response_model=AuthResponse)
 async def register(data: UserRegister):
     existing = await db.users.find_one({"email": data.email.lower()})
@@ -187,310 +236,275 @@ async def me(user=Depends(get_current_user)):
 @api_router.put("/user/preferences", response_model=UserOut)
 async def update_prefs(data: PrefsUpdate, user=Depends(get_current_user)):
     current = user.get("preferences") or {}
-    patch = {k: v for k, v in data.model_dump().items() if v is not None}
+    patch = {k: v for k, v in data.model_dump().items() if v is not None and k != "name"}
     current.update(patch)
-    onboarded = bool(current.get("goal") and current.get("diet") and current.get("budget"))
-    await db.users.update_one(
-        {"id": user["id"]},
-        {"$set": {"preferences": current, "onboarded": onboarded}},
+    onboarded = bool(
+        current.get("height_cm") and current.get("weight_kg")
+        and current.get("diet") and current.get("goal")
     )
+    update_doc = {"preferences": current, "onboarded": onboarded}
+    if data.name:
+        update_doc["name"] = data.name
+    await db.users.update_one({"id": user["id"]}, {"$set": update_doc})
     updated = await db.users.find_one({"id": user["id"]}, {"_id": 0, "password": 0})
     return user_to_out(updated)
 
-# ----------- Meal Suggestions -----------
-FALLBACK_BREAKFAST = [
-    MealOption(name="Oats with berries & nuts", benefit="High Fiber", short_desc="Rolled oats, almond milk, blueberries, walnuts", est_calories=320, prep_time_min=8),
-    MealOption(name="Greek yogurt parfait", benefit="High Protein", short_desc="Greek yogurt, honey, granola, fresh fruit", est_calories=280, prep_time_min=5),
-    MealOption(name="Veggie omelette", benefit="Muscle Fuel", short_desc="2 eggs, spinach, tomato, whole wheat toast", est_calories=350, prep_time_min=10),
-]
-FALLBACK_LUNCH = [
-    MealOption(name="Grain bowl with chickpeas", benefit="Balanced", short_desc="Quinoa, chickpeas, cucumber, feta, lemon", est_calories=450, prep_time_min=15),
-    MealOption(name="Grilled paneer wrap", benefit="High Protein", short_desc="Whole wheat wrap, paneer, veggies, hummus", est_calories=420, prep_time_min=12),
-    MealOption(name="Lentil soup + salad", benefit="Light & Filling", short_desc="Masoor dal, mixed greens, olive oil", est_calories=380, prep_time_min=20),
-]
-FALLBACK_DINNER = [
-    MealOption(name="Stir-fry tofu & veggies", benefit="Low Carb", short_desc="Tofu, broccoli, bell peppers, brown rice", est_calories=430, prep_time_min=18),
-    MealOption(name="Grilled chicken & greens", benefit="High Protein", short_desc="Chicken breast, roasted veggies, olive oil", est_calories=480, prep_time_min=20),
-    MealOption(name="Khichdi with curd", benefit="Easy Digest", short_desc="Moong dal, rice, ghee, fresh curd", est_calories=400, prep_time_min=25),
-]
+# ----------- AI Food Resolver -----------
+def _extract_json(text: str) -> dict:
+    text = text.strip()
+    if "```" in text:
+        parts = text.split("```")
+        for p in parts:
+            p = p.strip()
+            if p.startswith("json"):
+                p = p[4:].strip()
+            if p.startswith("{"):
+                text = p
+                break
+    m = re.search(r"\{[\s\S]*\}", text)
+    if m:
+        text = m.group(0)
+    return json.loads(text)
 
-def fallback_for(meal_type: str) -> List[MealOption]:
-    if meal_type == "breakfast":
-        return FALLBACK_BREAKFAST
-    if meal_type == "lunch":
-        return FALLBACK_LUNCH
-    return FALLBACK_DINNER
-
-async def ai_meal_options(user, meal_type: str, count: int = 3) -> List[MealOption]:
-    """Use Claude Sonnet 4.5 via emergentintegrations to generate meal options."""
+async def ai_food_lookup(query: str, user_ctx: dict) -> FoodNutrition:
+    """Resolve an arbitrary food query (name + qty) into structured nutrition + health score."""
+    goal = user_ctx.get("goal") or "maintenance"
+    diet = user_ctx.get("diet") or "any"
     try:
         from emergentintegrations.llm.chat import LlmChat, UserMessage
-
-        prefs = user.get("preferences") or {}
-        goal = prefs.get("goal") or "maintenance"
-        diet = prefs.get("diet") or "veg"
-        budget = prefs.get("budget") or "medium"
-
         system = (
-            "You are a minimal nutrition decision assistant. Respond ONLY with valid JSON "
-            "(no markdown, no code fences). Be concise and actionable."
+            "You are a precise nutrition database. Given a food item with quantity, "
+            "return estimated nutrition and a health score. Output ONLY valid JSON, no markdown. "
+            "Be realistic with estimates for Indian + global foods."
         )
-        prompt = f"""Suggest {count} {meal_type} options for a user.
-User profile:
-- Goal: {goal}
-- Diet: {diet}
-- Budget: {budget}
+        prompt = f"""Food query: "{query}"
+User context: goal={goal}, diet={diet}
 
 Return JSON with this exact shape:
 {{
-  "options": [
-    {{
-      "name": "short meal name",
-      "benefit": "2-3 word benefit tag (e.g., High Protein, Low Carb, Light Meal, Budget Friendly)",
-      "short_desc": "one-line description of ingredients",
-      "est_calories": 400,
-      "prep_time_min": 15
-    }}
-  ]
+  "name": "canonical food name (short)",
+  "quantity_desc": "human readable quantity (e.g., '2 pieces (~80g)', '100g', '1 cup')",
+  "calories": <int kcal>,
+  "protein_g": <float>,
+  "carbs_g": <float>,
+  "fat_g": <float>,
+  "processed_level": "whole" | "minimally" | "ultra_processed",
+  "score": <int 1-10 health score given the user's goal>
 }}
 
-Rules: names short, ingredients common/affordable for budget={budget}, strictly respect diet={diet}, align with goal={goal}. Do not repeat prior suggestions randomly; prefer variety each call."""
+Scoring rules:
+- 8-10: whole foods, high micronutrients, aligned with goal
+- 4-7: moderate — processed but nutritious, or whole but misaligned with goal
+- 1-3: ultra-processed, high sugar/refined carbs, works against goal
 
+Calibrate to goal={goal}: for weight_loss, penalize high-calorie/processed more; for weight_gain, reward calorie-dense whole foods; for maintenance, balanced.
+Respect diet={diet} for plausibility. If quantity missing, assume a standard serving."""
         chat = LlmChat(
             api_key=EMERGENT_LLM_KEY,
-            session_id=f"meal-{user['id']}-{uuid.uuid4()}",
+            session_id=f"food-{uuid.uuid4()}",
             system_message=system,
         ).with_model("anthropic", "claude-sonnet-4-5-20250929")
-
         resp = await chat.send_message(UserMessage(text=prompt))
-        text = resp.strip()
-        # Extract JSON
-        if "```" in text:
-            text = text.split("```")[1]
-            if text.startswith("json"):
-                text = text[4:]
-        text = text.strip()
-        data = json.loads(text)
-        return [MealOption(**o) for o in data["options"][:count]]
-    except Exception as e:
-        logger.warning(f"AI meal suggestion failed: {e}, using fallback")
-        return fallback_for(meal_type)[:count]
-
-@api_router.get("/meals/suggest", response_model=MealSuggestResponse)
-async def suggest(meal_type: Optional[str] = None, user=Depends(get_current_user)):
-    mt = meal_type or current_meal_type()
-    if mt == "snack":
-        mt = "lunch"
-    options = await ai_meal_options(user, mt, count=3)
-    prompts = [
-        "Take a breath. Eat with intention, not impulse.",
-        "Slow down. Notice hunger vs craving.",
-        "Choose with care — your future self will thank you.",
-        "One mindful bite at a time.",
-    ]
-    import random
-    return MealSuggestResponse(
-        meal_type=mt,
-        options=options,
-        mindful_prompt=random.choice(prompts),
-    )
-
-@api_router.get("/meals/plan", response_model=DailyMealPlan)
-async def daily_plan(user=Depends(get_current_user)):
-    today = today_str()
-    cached = await db.meal_plans.find_one(
-        {"user_id": user["id"], "date": today}, {"_id": 0}
-    )
-    if cached:
-        return DailyMealPlan(
-            breakfast=MealOption(**cached["breakfast"]),
-            lunch=MealOption(**cached["lunch"]),
-            dinner=MealOption(**cached["dinner"]),
-            date=today,
+        data = _extract_json(resp)
+        score = int(data.get("score", 5))
+        score = max(1, min(10, score))
+        return FoodNutrition(
+            name=str(data.get("name") or query),
+            quantity_desc=str(data.get("quantity_desc") or "1 serving"),
+            calories=int(data.get("calories", 200)),
+            protein_g=float(data.get("protein_g", 0)),
+            carbs_g=float(data.get("carbs_g", 0)),
+            fat_g=float(data.get("fat_g", 0)),
+            processed_level=str(data.get("processed_level", "minimally")),
+            score=score,
+            score_color=score_to_color(score),
         )
-    b = (await ai_meal_options(user, "breakfast", 1))[0]
-    l = (await ai_meal_options(user, "lunch", 1))[0]
-    d = (await ai_meal_options(user, "dinner", 1))[0]
+    except Exception as e:
+        logger.warning(f"ai_food_lookup failed for '{query}': {e}")
+        # Very rough fallback
+        return FoodNutrition(
+            name=query.title(),
+            quantity_desc="1 serving",
+            calories=250,
+            protein_g=5,
+            carbs_g=30,
+            fat_g=8,
+            processed_level="minimally",
+            score=5,
+            score_color="yellow",
+        )
+
+@api_router.post("/food/lookup", response_model=FoodNutrition)
+async def food_lookup(data: FoodLookupIn, user=Depends(get_current_user)):
+    if not data.query.strip():
+        raise HTTPException(status_code=400, detail="Query required")
+    return await ai_food_lookup(data.query.strip(), user.get("preferences") or {})
+
+@api_router.post("/food/compare", response_model=CompareResponse)
+async def food_compare(data: CompareIn, user=Depends(get_current_user)):
+    if not data.food_a.strip() or not data.food_b.strip():
+        raise HTTPException(status_code=400, detail="Both foods required")
+    ctx = user.get("preferences") or {}
+    import asyncio as _a
+    a, b = await _a.gather(
+        ai_food_lookup(data.food_a.strip(), ctx),
+        ai_food_lookup(data.food_b.strip(), ctx),
+    )
+    if a.score > b.score:
+        winner = "a"
+    elif b.score > a.score:
+        winner = "b"
+    else:
+        # tie-breaker: lower calories wins for weight_loss, higher for weight_gain
+        goal = ctx.get("goal") or "maintenance"
+        if goal == "weight_gain":
+            winner = "a" if a.calories > b.calories else ("b" if b.calories > a.calories else "tie")
+        else:
+            winner = "a" if a.calories < b.calories else ("b" if b.calories < a.calories else "tie")
+    return CompareResponse(food_a=a, food_b=b, winner=winner)
+
+# ----------- Journal -----------
+@api_router.post("/journal", response_model=JournalEntry)
+async def journal_add(data: JournalAddIn, user=Depends(get_current_user)):
+    if not data.query.strip():
+        raise HTTPException(status_code=400, detail="Query required")
+    d = data.date or today_str()
+    food = await ai_food_lookup(data.query.strip(), user.get("preferences") or {})
     doc = {
+        "id": str(uuid.uuid4()),
         "user_id": user["id"],
-        "date": today,
-        "breakfast": b.model_dump(),
-        "lunch": l.model_dump(),
-        "dinner": d.model_dump(),
-    }
-    await db.meal_plans.insert_one(doc)
-    return DailyMealPlan(breakfast=b, lunch=l, dinner=d, date=today)
-
-# ----------- Tracker -----------
-async def get_or_create_day(user_id: str, d: str) -> dict:
-    existing = await db.tracker.find_one({"user_id": user_id, "date": d}, {"_id": 0})
-    if existing:
-        return existing
-    doc = {
-        "user_id": user_id,
         "date": d,
-        "breakfast_done": False,
-        "lunch_done": False,
-        "dinner_done": False,
-        "water_glasses": 0,
-        "had_junk": False,
+        "meal_type": data.meal_type,
+        "name": food.name,
+        "quantity_desc": food.quantity_desc,
+        "calories": food.calories,
+        "protein_g": food.protein_g,
+        "carbs_g": food.carbs_g,
+        "fat_g": food.fat_g,
+        "score": food.score,
+        "score_color": food.score_color,
+        "processed_level": food.processed_level,
+        "created_at": datetime.now(timezone.utc).isoformat(),
     }
-    await db.tracker.insert_one(dict(doc))
-    return doc
+    await db.journal.insert_one(dict(doc))
+    return JournalEntry(**{k: doc[k] for k in JournalEntry.model_fields.keys()})
 
-@api_router.get("/tracker/today", response_model=TrackerDay)
-async def tracker_today(user=Depends(get_current_user)):
-    doc = await get_or_create_day(user["id"], today_str())
-    return TrackerDay(
-        date=doc["date"],
-        breakfast_done=doc.get("breakfast_done", False),
-        lunch_done=doc.get("lunch_done", False),
-        dinner_done=doc.get("dinner_done", False),
-        water_glasses=doc.get("water_glasses", 0),
-        had_junk=doc.get("had_junk", False),
-    )
+@api_router.get("/journal")
+async def journal_list(date: Optional[str] = None, user=Depends(get_current_user)):
+    d = date or today_str()
+    cursor = db.journal.find({"user_id": user["id"], "date": d}, {"_id": 0}).sort("created_at", 1)
+    items = await cursor.to_list(500)
+    keys = list(JournalEntry.model_fields.keys())
+    entries = [JournalEntry(**{k: it.get(k) for k in keys}) for it in items]
+    total_cal = sum(e.calories for e in entries)
+    total_protein = round(sum(e.protein_g for e in entries), 1)
+    total_carbs = round(sum(e.carbs_g for e in entries), 1)
+    total_fat = round(sum(e.fat_g for e in entries), 1)
+    return {
+        "date": d,
+        "entries": [e.model_dump() for e in entries],
+        "total_calories": total_cal,
+        "total_protein_g": total_protein,
+        "total_carbs_g": total_carbs,
+        "total_fat_g": total_fat,
+    }
 
-@api_router.post("/tracker/meal", response_model=TrackerDay)
-async def tracker_meal(data: MealDoneIn, user=Depends(get_current_user)):
-    if data.meal_type not in ("breakfast", "lunch", "dinner"):
-        raise HTTPException(status_code=400, detail="Invalid meal_type")
-    await get_or_create_day(user["id"], today_str())
-    await db.tracker.update_one(
-        {"user_id": user["id"], "date": today_str()},
-        {"$set": {f"{data.meal_type}_done": data.done}},
-    )
-    doc = await db.tracker.find_one(
-        {"user_id": user["id"], "date": today_str()}, {"_id": 0}
-    )
-    return TrackerDay(**{k: doc[k] for k in ["date", "breakfast_done", "lunch_done", "dinner_done", "water_glasses", "had_junk"]})
+@api_router.delete("/journal/{entry_id}")
+async def journal_delete(entry_id: str, user=Depends(get_current_user)):
+    res = await db.journal.delete_one({"id": entry_id, "user_id": user["id"]})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Not found")
+    return {"ok": True}
 
-@api_router.post("/tracker/water", response_model=TrackerDay)
-async def tracker_water(data: WaterIn, user=Depends(get_current_user)):
-    await get_or_create_day(user["id"], today_str())
-    await db.tracker.update_one(
-        {"user_id": user["id"], "date": today_str()},
-        {"$set": {"water_glasses": max(0, data.glasses)}},
-    )
-    doc = await db.tracker.find_one(
-        {"user_id": user["id"], "date": today_str()}, {"_id": 0}
-    )
-    return TrackerDay(**{k: doc[k] for k in ["date", "breakfast_done", "lunch_done", "dinner_done", "water_glasses", "had_junk"]})
-
-@api_router.post("/tracker/junk", response_model=TrackerDay)
-async def tracker_junk(data: JunkIn, user=Depends(get_current_user)):
-    await get_or_create_day(user["id"], today_str())
-    await db.tracker.update_one(
-        {"user_id": user["id"], "date": today_str()},
-        {"$set": {"had_junk": data.had_junk}},
-    )
-    doc = await db.tracker.find_one(
-        {"user_id": user["id"], "date": today_str()}, {"_id": 0}
-    )
-    return TrackerDay(**{k: doc[k] for k in ["date", "breakfast_done", "lunch_done", "dinner_done", "water_glasses", "had_junk"]})
+# ----------- Log Choice (feeds calories saved) -----------
+@api_router.post("/choice/log")
+async def log_choice(data: LogChoiceIn, user=Depends(get_current_user)):
+    d = data.date or today_str()
+    saved = max(0, data.rejected.calories - data.chosen.calories)
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "date": d,
+        "chosen_name": data.chosen.name,
+        "chosen_calories": data.chosen.calories,
+        "rejected_name": data.rejected.name,
+        "rejected_calories": data.rejected.calories,
+        "calories_saved": saved,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.choices.insert_one(dict(doc))
+    return {"ok": True, "calories_saved": saved}
 
 # ----------- Insights -----------
-class InsightsResponse(BaseModel):
-    consistency_score: int  # 0-100
-    streak_days: int
-    meals_followed: int
-    water_avg: float
-    junk_days: int
-    calories_saved: int
-    observations: List[str]
-    daily_breakdown: List[dict]
-
-@api_router.get("/insights/weekly", response_model=InsightsResponse)
+@api_router.get("/insights/weekly")
 async def insights_weekly(user=Depends(get_current_user)):
     today = datetime.now(timezone.utc).date()
-    days = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(7)]
-    records = await db.tracker.find(
-        {"user_id": user["id"], "date": {"$in": days}}, {"_id": 0}
-    ).to_list(10)
-    by_date = {r["date"]: r for r in records}
+    days = [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(6, -1, -1)]
 
-    total_meals_possible = 21
-    meals_followed = 0
-    water_sum = 0
-    junk_days = 0
+    # Fetch journal and choices for week
+    journal_cursor = db.journal.find(
+        {"user_id": user["id"], "date": {"$in": days}}, {"_id": 0}
+    )
+    journal = await journal_cursor.to_list(2000)
+    choices_cursor = db.choices.find(
+        {"user_id": user["id"], "date": {"$in": days}}, {"_id": 0}
+    )
+    choices = await choices_cursor.to_list(500)
+
+    prefs = user.get("preferences") or {}
+    target = calc_daily_calories(prefs) or 2000
+
     daily = []
-    for d in reversed(days):
-        r = by_date.get(d, {})
-        mb = int(bool(r.get("breakfast_done")))
-        ml = int(bool(r.get("lunch_done")))
-        md = int(bool(r.get("dinner_done")))
-        followed = mb + ml + md
-        meals_followed += followed
-        water_sum += r.get("water_glasses", 0)
-        if r.get("had_junk"):
-            junk_days += 1
+    for d in days:
+        day_items = [j for j in journal if j["date"] == d]
+        cal = sum(it.get("calories", 0) for it in day_items)
+        score_vals = [it.get("score", 0) for it in day_items]
+        avg_score = round(sum(score_vals) / len(score_vals), 1) if score_vals else 0
         daily.append({
             "date": d,
-            "meals_followed": followed,
-            "water": r.get("water_glasses", 0),
-            "junk": bool(r.get("had_junk")),
+            "calories": cal,
+            "avg_score": avg_score,
+            "entries": len(day_items),
         })
 
-    consistency = int(round((meals_followed / total_meals_possible) * 100))
-    # streak: consecutive days (from today backward) with >=2 meals followed & no junk
-    streak = 0
-    for d in [(today - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(30)]:
-        r = await db.tracker.find_one({"user_id": user["id"], "date": d}, {"_id": 0})
-        if not r:
-            break
-        followed = int(bool(r.get("breakfast_done"))) + int(bool(r.get("lunch_done"))) + int(bool(r.get("dinner_done")))
-        if followed >= 2 and not r.get("had_junk"):
-            streak += 1
-        else:
-            break
+    total_cal_week = sum(d["calories"] for d in daily)
+    active_days = sum(1 for d in daily if d["entries"] > 0)
+    consistency = int(round((active_days / 7) * 100))
+    calories_saved = sum(c.get("calories_saved", 0) for c in choices)
 
-    # Calories saved: assume 350 kcal saved per junk-free day (vs typical junk meal)
-    calories_saved = (7 - junk_days) * 350
+    # Today progress
+    today_s = today_str()
+    today_cal = next((d["calories"] for d in daily if d["date"] == today_s), 0)
+    target_pct = min(100, int((today_cal / max(1, target)) * 100))
 
+    # Observations (simple rule-based nudges)
     obs = []
-    if consistency >= 80:
-        obs.append("You're crushing it this week — keep the momentum.")
-    elif consistency >= 50:
-        obs.append("Solid week. A couple more meals logged and you're elite.")
-    else:
-        obs.append("Small steps count. Log one meal a day to build the habit.")
-    if junk_days <= 1:
-        obs.append("Junk food is well-controlled this week.")
-    elif junk_days >= 4:
-        obs.append("Junk days are creeping up. Try one swap tomorrow.")
-    if water_sum / 7 < 5:
-        obs.append("Water intake is low — aim for 6–8 glasses a day.")
+    over_days = sum(1 for d in daily if d["calories"] > target * 1.15)
+    under_days = sum(1 for d in daily if 0 < d["calories"] < target * 0.6)
+    low_score_days = sum(1 for d in daily if 0 < d["avg_score"] < 5)
+    if over_days >= 3:
+        obs.append(f"You went over your calorie target on {over_days} days this week.")
+    if under_days >= 2:
+        obs.append(f"{under_days} days under-logged. Try to capture all meals.")
+    if low_score_days >= 3:
+        obs.append("Your food score dipped — prioritize whole foods this week.")
+    if calories_saved > 500:
+        obs.append(f"Eat Smart helped you save {calories_saved} kcal this week — keep it up.")
+    if consistency >= 85:
+        obs.append("Consistency on point. Strong week.")
+    if not obs:
+        obs.append("Log a few meals this week to unlock personalized insights.")
 
-    return InsightsResponse(
-        consistency_score=consistency,
-        streak_days=streak,
-        meals_followed=meals_followed,
-        water_avg=round(water_sum / 7, 1),
-        junk_days=junk_days,
-        calories_saved=calories_saved,
-        observations=obs,
-        daily_breakdown=daily,
-    )
-
-# ----------- Smart Nudge -----------
-class NudgeResponse(BaseModel):
-    message: str
-    tone: str  # info | warn | cheer
-
-@api_router.get("/nudge", response_model=NudgeResponse)
-async def nudge(user=Depends(get_current_user)):
-    doc = await get_or_create_day(user["id"], today_str())
-    h = datetime.now().hour
-    if doc.get("had_junk"):
-        return NudgeResponse(message="Had some junk? No guilt — just balance it with a lighter next meal.", tone="warn")
-    if doc.get("water_glasses", 0) < 3 and h >= 14:
-        return NudgeResponse(message="You've had less water today. Sip a glass now.", tone="warn")
-    if 11 <= h < 14 and not doc.get("lunch_done"):
-        return NudgeResponse(message="Lunch time — a balanced plate keeps energy up.", tone="info")
-    if 19 <= h < 23 and not doc.get("dinner_done"):
-        return NudgeResponse(message="Dinner light, sleep tight. Keep it simple tonight.", tone="info")
-    if doc.get("breakfast_done") and doc.get("lunch_done") and doc.get("dinner_done"):
-        return NudgeResponse(message="All meals on track. You're eating smart today.", tone="cheer")
-    return NudgeResponse(message="Eat with intention. One good choice at a time.", tone="info")
+    return {
+        "target_calories": target,
+        "today_calories": today_cal,
+        "today_progress_pct": target_pct,
+        "daily": daily,
+        "total_week_calories": total_cal_week,
+        "consistency_score": consistency,
+        "calories_saved": calories_saved,
+        "observations": obs,
+    }
 
 # Register routes
 app.include_router(api_router)
@@ -502,12 +516,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():

@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
 import { api, setToken } from '../src/api';
 import { colors, font, radius, spacing } from '../src/theme';
 
@@ -26,24 +27,22 @@ export default function Auth() {
         : await api.login(email.trim(), password);
       await setToken(res.token);
       if (!res.user.onboarded) router.replace('/onboarding');
-      else router.replace('/(tabs)/home');
+      else router.replace('/(tabs)/profile');
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Something went wrong');
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
 
   return (
     <SafeAreaView style={styles.c} edges={['top', 'bottom']}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           <View style={styles.hero}>
+            <View style={styles.logo}>
+              <Ionicons name="leaf" size={28} color={colors.primary} />
+            </View>
             <Text style={styles.brand}>Eat Smart</Text>
-            <Text style={styles.tag}>Better food decisions. Without the overthinking.</Text>
+            <Text style={styles.tag}>Because every calorie counts.</Text>
           </View>
 
           <View style={styles.form}>
@@ -53,45 +52,25 @@ export default function Auth() {
 
             {mode === 'register' && (
               <TextInput
-                testID="auth-name"
-                placeholder="Your name"
-                placeholderTextColor={colors.muted}
-                value={name}
-                onChangeText={setName}
-                style={styles.input}
-                autoCapitalize="words"
+                testID="auth-name" placeholder="Your name" placeholderTextColor={colors.muted}
+                value={name} onChangeText={setName} style={styles.input} autoCapitalize="words"
               />
             )}
             <TextInput
-              testID="auth-email"
-              placeholder="Email"
-              placeholderTextColor={colors.muted}
-              value={email}
-              onChangeText={setEmail}
-              style={styles.input}
-              autoCapitalize="none"
-              keyboardType="email-address"
+              testID="auth-email" placeholder="Email" placeholderTextColor={colors.muted}
+              value={email} onChangeText={setEmail} style={styles.input}
+              autoCapitalize="none" keyboardType="email-address"
             />
             <TextInput
-              testID="auth-password"
-              placeholder="Password"
-              placeholderTextColor={colors.muted}
-              value={password}
-              onChangeText={setPassword}
-              style={styles.input}
-              secureTextEntry
+              testID="auth-password" placeholder="Password" placeholderTextColor={colors.muted}
+              value={password} onChangeText={setPassword} style={styles.input} secureTextEntry
             />
 
             <TouchableOpacity
-              testID="auth-submit"
-              onPress={submit}
-              style={styles.primaryBtn}
-              disabled={loading}
-              activeOpacity={0.9}
+              testID="auth-submit" onPress={submit} style={styles.primaryBtn}
+              disabled={loading} activeOpacity={0.9}
             >
-              {loading ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
+              {loading ? <ActivityIndicator color={colors.bg} /> : (
                 <Text style={styles.primaryBtnText}>
                   {mode === 'register' ? 'Create Account' : 'Sign In'}
                 </Text>
@@ -99,14 +78,11 @@ export default function Auth() {
             </TouchableOpacity>
 
             <TouchableOpacity
-              testID="auth-toggle-mode"
-              onPress={() => setMode(mode === 'register' ? 'login' : 'register')}
+              testID="auth-toggle-mode" onPress={() => setMode(mode === 'register' ? 'login' : 'register')}
               style={styles.linkBtn}
             >
               <Text style={styles.linkText}>
-                {mode === 'register'
-                  ? 'Already have an account? Sign in'
-                  : "New here? Create an account"}
+                {mode === 'register' ? 'Already have an account? Sign in' : "New here? Create an account"}
               </Text>
             </TouchableOpacity>
           </View>
@@ -119,30 +95,27 @@ export default function Auth() {
 const styles = StyleSheet.create({
   c: { flex: 1, backgroundColor: colors.bg },
   scroll: { flexGrow: 1, padding: spacing.lg, justifyContent: 'center' },
-  hero: { marginBottom: spacing.xl },
-  brand: { ...font.h1, fontSize: 40, color: colors.heading },
+  hero: { marginBottom: spacing.xl, alignItems: 'flex-start' },
+  logo: {
+    width: 60, height: 60, borderRadius: 18,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center', justifyContent: 'center',
+    marginBottom: spacing.md,
+  },
+  brand: { ...font.h1, fontSize: 40, color: colors.primary },
   tag: { ...font.bodyLg, color: colors.body, marginTop: spacing.sm, lineHeight: 24 },
   form: { gap: spacing.md },
   title: { ...font.h2, color: colors.heading, marginBottom: spacing.sm },
   input: {
-    height: 56,
-    backgroundColor: colors.bgSecondary,
-    borderRadius: radius.input,
-    paddingHorizontal: spacing.md,
-    color: colors.heading,
-    fontSize: 16,
-    borderWidth: 1,
-    borderColor: 'transparent',
+    height: 56, backgroundColor: colors.card, borderRadius: radius.input,
+    paddingHorizontal: spacing.md, color: colors.heading, fontSize: 16,
+    borderWidth: 1, borderColor: colors.border,
   },
   primaryBtn: {
-    height: 56,
-    backgroundColor: colors.primary,
-    borderRadius: radius.button,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: spacing.sm,
+    height: 56, backgroundColor: colors.primary, borderRadius: radius.button,
+    alignItems: 'center', justifyContent: 'center', marginTop: spacing.sm,
   },
-  primaryBtnText: { color: '#fff', fontSize: 17, fontWeight: '700' },
+  primaryBtnText: { color: colors.bg, fontSize: 17, fontWeight: '800' },
   linkBtn: { alignItems: 'center', paddingVertical: spacing.md },
   linkText: { color: colors.primary, fontSize: 14, fontWeight: '600' },
 });

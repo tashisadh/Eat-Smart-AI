@@ -10,14 +10,11 @@ export default function Index() {
   useEffect(() => {
     (async () => {
       const t = await getToken();
-      if (!t) {
-        router.replace('/auth');
-        return;
-      }
+      if (!t) { router.replace('/auth'); return; }
       try {
         const me = await api.me();
         if (!me.onboarded) router.replace('/onboarding');
-        else router.replace('/(tabs)/home');
+        else router.replace('/(tabs)/profile');
       } catch {
         await clearToken();
         router.replace('/auth');

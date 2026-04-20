@@ -1,25 +1,42 @@
+// Dark green + mint theme
 export const colors = {
-  bg: '#FDFCF8',
-  bgSecondary: '#F3F2EB',
-  card: '#FFFFFF',
-  primary: '#7B9679',
-  primaryHover: '#657E63',
-  primaryLight: '#E9EFE8',
-  terracotta: '#CD7A62',
-  terracottaHover: '#B56752',
-  sand: '#DBCFB6',
-  heading: '#283227',
-  body: '#5C665A',
-  muted: '#8A9488',
-  border: '#E3E0D8',
-  success: '#7B9679',
-  warning: '#E8A359',
-  error: '#CD7A62',
+  // Backgrounds
+  bg: '#0B1F17',          // deep forest
+  bgSecondary: '#12291F',  // card inset
+  card: '#163D2D',         // primary card
+  cardHover: '#1D4B38',
+
+  // Mint / primary
+  primary: '#8EE4AF',      // mint
+  primaryHover: '#74D699',
+  primaryDark: '#2E6B4B',
+  primaryLight: '#1E5238',
+
+  // Accents
+  accent: '#C9F66B',       // lime pop (optional)
+  warmth: '#E8B26B',       // warmth for nudges
+
+  // Text
+  heading: '#EAF7EF',
+  body: '#BFD7C8',
+  muted: '#7A9386',
+
+  // Utility
+  border: '#224D38',
+  borderLight: '#2E6B4B',
+  success: '#8EE4AF',
+  warning: '#FFC46B',
+  error: '#FF8073',
+
+  // Score colors
+  scoreGreen: '#8EE4AF',
+  scoreYellow: '#FFD879',
+  scoreRed: '#FF8073',
 };
 
 export const radius = {
-  button: 18,
-  card: 24,
+  button: 16,
+  card: 22,
   input: 14,
   pill: 999,
 };
@@ -40,4 +57,10 @@ export const font = {
   body: { fontSize: 15, fontWeight: '400' as const },
   sm: { fontSize: 13, fontWeight: '400' as const },
   label: { fontSize: 11, fontWeight: '700' as const, letterSpacing: 1.5, textTransform: 'uppercase' as const },
+};
+
+export const scoreColor = (score: number) => {
+  if (score >= 7) return colors.scoreGreen;
+  if (score >= 4) return colors.scoreYellow;
+  return colors.scoreRed;
 };

@@ -1,0 +1,45 @@
+{
+  "summary": "Fresh backend + frontend test for pivoted Eat Smart app (AI nutrition decision assistant). 17/17 pytest backend tests passed (auth, prefs/onboarding, food/lookup, food/compare, journal CRUD, choice/log, insights/weekly). Full mobile-viewport frontend E2E (390x844) passed: demo login -> profile (BMI 22.9, target 1540 kcal), edit-body modal updates BMI, Compare tab (AI returns color-coded scores 2/10 red for Maggi vs 8/10 green winner for Rotis+Dal), Log-choice saves calories, Journal add/delete with AI food resolution, Insights shows today hero, 130 calories saved star card, 14% consistency, 7-bar daily chart, observations. Tabs navigation all working. AI (Claude Sonnet 4.5) responding in 3-8s consistently.",
+  "backend_issues": {
+    "critical": [],
+    "minor": []
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "auth screen", "issue": "Defaults to 'register' mode on first load; demo users must tap 'Already have an account? Sign in' first. Consider defaulting to login when an existing session/email is detected, or making the toggle more prominent.", "testID": "auth-toggle-mode", "priority": "LOW"},
+      {"component": "profile edit-body modal / journal add-entry modal", "issue": "Action buttons (save-body-btn, log-submit, meal-type-breakfast pill row) sit below the fold on 390x844 viewport; user must scroll inside the modal sheet to reach them. Not broken (scroll works) but touch target is initially hidden.", "testID": "save-body-btn, meal-type-breakfast, log-submit", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "global", "issues": ["Expo web console warns: '\"shadow*\" style props are deprecated. Use \"boxShadow\".' — update theme/styles to use boxShadow for web parity."]}
+    ],
+    "react_native_issues": [
+      {"component": "(tabs)/_layout.tsx or parent _layout", "issue": "Warning: [Layout children]: Too many screens defined. Route 'decision' is extraneous. An old 'decision' screen file/route is still referenced in the tabs or stack layout and should be removed."}
+    ]
+  },
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "(Optional/low priority) Remove or delete the stale 'decision' route so the Expo layout warning goes away.",
+    "(Optional) Replace deprecated shadow* style props with boxShadow in the theme/styles for web preview parity.",
+    "(Optional UX) Consider defaulting the auth screen to 'login' mode, or making the mode toggle more obvious for first-time demo testers."
+  ],
+  "critical_code_review_comments": [
+    "server.py uses proper async Motor calls, pydantic validation, JWT with env secret, bcrypt hashing — looks clean.",
+    "Good: _id is excluded in projections; onboarded is recomputed dynamically from prefs so schema drift from prior iteration is handled.",
+    "AI food lookup has graceful fallback returning a neutral 5/yellow card on Claude failures — resilient.",
+    "Minor: /api/journal response is a dict (not a response_model) while /api/insights/weekly is also a dict — OK but consider pydantic response models for stronger contract.",
+    "server.py ~522 lines, just under the 700-line threshold; consider splitting AI helpers + routes into modules if it grows."
+  ],
+  "updated_files": [
+    "/app/backend/tests/backend_test.py (rewritten for pivoted API surface)"
+  ],
+  "success_rate": {"backend": "100% (17/17)", "frontend": "100% (all critical flows: login, profile, edit-body, compare+AI, log-choice, journal add/delete+AI, insights, tab nav, logout)"},
+  "seed_data_creation": "No manual seed. Tests create an ephemeral TEST_<uuid>@eatsmart.com user via /api/auth/register; demo@eatsmart.com is assumed pre-seeded (already onboarded height=175,weight=70,veg,weight_loss,BMI 22.9,target 1540 kcal — verified in test_me_demo_is_onboarded). Cleaned up 2 journal entries created during UI testing.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Pivoted endpoints verified working: /api/auth/*, /api/user/preferences, /api/food/lookup, /api/food/compare, /api/journal (POST/GET/DELETE), /api/choice/log, /api/insights/weekly. Frontend testIDs exercised: auth-email, auth-password, auth-submit, auth-toggle-mode, profile-name, profile-bmi, edit-body-btn, edit-height, edit-weight, save-body-btn, tab-profile/compare/journal/insights, compare-food-a/b, compare-btn, compare-results, result-a/b, log-choice-btn, add-entry-btn, log-query, meal-type-breakfast, log-submit, entry-<id>, delete-<id>, calorie-ring, today-hero, calories-saved-card, daily-chart, obs-<i>, btn-logout. Remember: auth screen defaults to register mode — click auth-toggle-mode first when logging in as demo. Modal action buttons need scroll_into_view_if_needed() on 390x844 viewport.",
+  "rca_of_issue": "N/A — no failures."
+}

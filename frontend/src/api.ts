@@ -3,17 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
 const TOKEN_KEY = 'eat_smart_token';
 
-export async function setToken(t: string) {
-  await AsyncStorage.setItem(TOKEN_KEY, t);
-}
-
-export async function getToken(): Promise<string | null> {
-  return AsyncStorage.getItem(TOKEN_KEY);
-}
-
-export async function clearToken() {
-  await AsyncStorage.removeItem(TOKEN_KEY);
-}
+export async function setToken(t: string) { await AsyncStorage.setItem(TOKEN_KEY, t); }
+export async function getToken(): Promise<string | null> { return AsyncStorage.getItem(TOKEN_KEY); }
+export async function clearToken() { await AsyncStorage.removeItem(TOKEN_KEY); }
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const token = await getToken();
@@ -25,10 +17,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${BASE}/api${path}`, { ...options, headers });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
-    try {
-      const j = await res.json();
-      msg = j.detail || JSON.stringify(j);
-    } catch {}
+    try { const j = await res.json(); msg = j.detail || JSON.stringify(j); } catch {}
     throw new Error(msg);
   }
   return res.json();
@@ -42,17 +31,16 @@ export const api = {
   me: () => request<any>('/auth/me'),
   updatePrefs: (prefs: any) => request<any>('/user/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),
 
-  mealPlan: () => request<any>('/meals/plan'),
-  suggest: (meal_type?: string) => request<any>(`/meals/suggest${meal_type ? `?meal_type=${meal_type}` : ''}`),
+  lookupFood: (query: string) => request<any>('/food/lookup', { method: 'POST', body: JSON.stringify({ query }) }),
+  compare: (food_a: string, food_b: string) =>
+    request<any>('/food/compare', { method: 'POST', body: JSON.stringify({ food_a, food_b }) }),
+  logChoice: (chosen: any, rejected: any) =>
+    request<any>('/choice/log', { method: 'POST', body: JSON.stringify({ chosen, rejected }) }),
 
-  trackerToday: () => request<any>('/tracker/today'),
-  setMeal: (meal_type: string, done: boolean) =>
-    request<any>('/tracker/meal', { method: 'POST', body: JSON.stringify({ meal_type, done }) }),
-  setWater: (glasses: number) =>
-    request<any>('/tracker/water', { method: 'POST', body: JSON.stringify({ glasses }) }),
-  setJunk: (had_junk: boolean) =>
-    request<any>('/tracker/junk', { method: 'POST', body: JSON.stringify({ had_junk }) }),
+  journalAdd: (query: string, meal_type: string) =>
+    request<any>('/journal', { method: 'POST', body: JSON.stringify({ query, meal_type }) }),
+  journalList: (date?: string) => request<any>(`/journal${date ? `?date=${date}` : ''}`),
+  journalDelete: (id: string) => request<any>(`/journal/${id}`, { method: 'DELETE' }),
 
   insights: () => request<any>('/insights/weekly'),
-  nudge: () => request<any>('/nudge'),
 };

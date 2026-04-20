@@ -6,68 +6,108 @@ import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api';
 import { colors, font, radius, spacing } from '../../src/theme';
 
+const DOW = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
+
 export default function Insights() {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   const load = async () => {
-    try {
-      const d = await api.insights();
-      setData(d);
-    } finally {
-      setLoading(false);
-    }
+    try { setData(await api.insights()); } finally { setLoading(false); }
   };
-
   useFocusEffect(useCallback(() => { load(); }, []));
 
   if (loading || !data) return <View style={styles.loading}><ActivityIndicator size="large" color={colors.primary} /></View>;
 
+  const maxCal = Math.max(...data.daily.map((d: any) => d.calories), data.target_calories);
+
+  // Star count for calories saved: 1 star per 300 kcal saved, max 5
+  const starCount = Math.min(5, Math.floor((data.calories_saved || 0) / 300));
+
   return (
     <SafeAreaView style={styles.c} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={styles.h1}>This week</Text>
-        <Text style={styles.sub}>Small wins. Compounding results.</Text>
+        <Text style={styles.h1}>Insights</Text>
+        <Text style={styles.sub}>7 days · trends · wins</Text>
 
-        <View style={styles.scoreCard} testID="consistency-score">
-          <Text style={styles.scoreLabel}>CONSISTENCY SCORE</Text>
-          <View style={styles.scoreRow}>
-            <Text style={styles.scoreValue}>{data.consistency_score}</Text>
-            <Text style={styles.scoreMax}>/100</Text>
-          </View>
-          <View style={styles.scoreBar}>
-            <View style={[styles.scoreFill, { width: `${data.consistency_score}%` }]} />
-          </View>
-        </View>
-
-        <View style={styles.kpiRow}>
-          <Kpi label="Calories saved" value={data.calories_saved.toLocaleString()} unit="kcal" icon="flame" color={colors.terracotta} testID="calories-saved" />
-          <Kpi label="Streak" value={String(data.streak_days)} unit="days" icon="trophy" color={colors.warning} />
-        </View>
-
-        <View style={styles.kpiRow}>
-          <Kpi label="Meals followed" value={`${data.meals_followed}/21`} icon="restaurant" color={colors.primary} />
-          <Kpi label="Avg water" value={String(data.water_avg)} unit="glasses" icon="water" color={colors.primary} />
-        </View>
-
-        <Text style={styles.sectionLabel}>Daily breakdown</Text>
-        <View style={styles.barChart}>
-          {data.daily_breakdown.map((d: any, i: number) => (
-            <View key={i} style={styles.barCol}>
-              <View style={styles.barTrack}>
-                <View style={[
-                  styles.barFill,
-                  { height: `${(d.meals_followed / 3) * 100}%`, backgroundColor: d.junk ? colors.terracotta : colors.primary },
-                ]} />
-              </View>
-              <Text style={styles.barLabel}>{d.date.slice(5).replace('-', '/')}</Text>
+        {/* Today progress — step-tracker style */}
+        <View style={styles.heroCard} testID="today-hero">
+          <View style={styles.heroTop}>
+            <View>
+              <Text style={styles.kLabel}>TODAY · CALORIES</Text>
+              <Text style={styles.heroValue}>{data.today_calories}</Text>
+              <Text style={styles.heroTarget}>of {data.target_calories} target</Text>
             </View>
-          ))}
+            <View style={styles.ringBig}>
+              <View style={styles.ringBigInnerWrap}>
+                <View style={[styles.ringBigFill, { width: `${data.today_progress_pct}%` }]} />
+              </View>
+              <Text style={styles.ringBigPct}>{data.today_progress_pct}%</Text>
+            </View>
+          </View>
+          <View style={styles.progressTrack}>
+            <View style={[styles.progressFill, { width: `${data.today_progress_pct}%` }]} />
+          </View>
         </View>
 
-        <Text style={styles.sectionLabel}>Observations</Text>
+        {/* Calories saved — star badge */}
+        <View style={styles.savedCard} testID="calories-saved-card">
+          <View style={styles.starBadge}>
+            <Ionicons name="star" size={28} color={colors.warning} />
+          </View>
+          <View style={{ flex: 1, marginLeft: spacing.md }}>
+            <Text style={styles.kLabel}>CALORIES SAVED</Text>
+            <Text style={styles.savedValue}>{data.calories_saved}</Text>
+            <Text style={styles.savedDesc}>this week with Eat Smart</Text>
+            <View style={styles.starsRow}>
+              {[0, 1, 2, 3, 4].map((i) => (
+                <Ionicons
+                  key={i}
+                  name={i < starCount ? 'star' : 'star-outline'}
+                  size={16}
+                  color={i < starCount ? colors.warning : colors.muted}
+                />
+              ))}
+            </View>
+          </View>
+        </View>
+
+        {/* KPI row */}
+        <View style={styles.kpiRow}>
+          <Kpi label="Consistency" value={`${data.consistency_score}%`} icon="trending-up" />
+          <Kpi label="Week total" value={`${(data.total_week_calories / 1000).toFixed(1)}k`} unit="kcal" icon="flame-outline" />
+        </View>
+
+        {/* Daily bar chart */}
+        <Text style={styles.section}>Daily calories</Text>
+        <View style={styles.chart} testID="daily-chart">
+          {data.daily.map((d: any, i: number) => {
+            const h = (d.calories / Math.max(1, maxCal)) * 100;
+            const date = new Date(d.date);
+            const day = DOW[date.getDay()];
+            const over = d.calories > data.target_calories * 1.1;
+            return (
+              <View key={i} style={styles.barCol}>
+                <View style={styles.barTrack}>
+                  <View style={[
+                    styles.barFill,
+                    { height: `${Math.max(4, h)}%`, backgroundColor: over ? colors.error : colors.primary },
+                  ]} />
+                </View>
+                <Text style={styles.barDay}>{day}</Text>
+              </View>
+            );
+          })}
+        </View>
+        <View style={styles.targetLine}>
+          <View style={[styles.dot, { backgroundColor: colors.primary }]} />
+          <Text style={styles.targetLineText}>Target · {data.target_calories} kcal</Text>
+        </View>
+
+        {/* Observations */}
+        <Text style={styles.section}>Observations</Text>
         {data.observations.map((o: string, i: number) => (
-          <View key={i} style={styles.obs}>
+          <View key={i} style={styles.obs} testID={`obs-${i}`}>
             <Ionicons name="leaf-outline" size={18} color={colors.primary} />
             <Text style={styles.obsText}>{o}</Text>
           </View>
@@ -79,12 +119,14 @@ export default function Insights() {
   );
 }
 
-function Kpi({ label, value, unit, icon, color, testID }: any) {
+function Kpi({ label, value, unit, icon }: any) {
   return (
-    <View style={styles.kpi} testID={testID}>
-      <Ionicons name={icon} size={20} color={color} />
-      <Text style={styles.kpiValue}>{value}</Text>
-      {unit && <Text style={styles.kpiUnit}>{unit}</Text>}
+    <View style={styles.kpi}>
+      <Ionicons name={icon} size={18} color={colors.primary} />
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 4 }}>
+        <Text style={styles.kpiVal}>{value}</Text>
+        {unit && <Text style={styles.kpiUnit}>{unit}</Text>}
+      </View>
       <Text style={styles.kpiLabel}>{label}</Text>
     </View>
   );
@@ -95,47 +137,78 @@ const styles = StyleSheet.create({
   loading: { flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' },
   scroll: { padding: spacing.lg, paddingBottom: spacing.xl },
   h1: { ...font.h1, color: colors.heading },
-  sub: { ...font.body, color: colors.body, marginTop: 4, marginBottom: spacing.lg },
+  sub: { ...font.body, color: colors.body, marginTop: 2, marginBottom: spacing.lg },
 
-  scoreCard: {
-    backgroundColor: colors.card, borderRadius: radius.card, padding: spacing.lg,
-    borderWidth: 1, borderColor: colors.border, marginBottom: spacing.md,
+  kLabel: { ...font.label, color: colors.primary, fontSize: 10 },
+
+  heroCard: {
+    backgroundColor: colors.card, borderRadius: radius.card,
+    padding: spacing.lg, borderWidth: 1, borderColor: colors.border,
   },
-  scoreLabel: { ...font.label, color: colors.muted, fontSize: 10 },
-  scoreRow: { flexDirection: 'row', alignItems: 'baseline', marginTop: 4, marginBottom: spacing.md },
-  scoreValue: { fontSize: 56, fontWeight: '700', color: colors.heading, letterSpacing: -2 },
-  scoreMax: { fontSize: 20, color: colors.muted, marginLeft: 4 },
-  scoreBar: { height: 8, backgroundColor: colors.bgSecondary, borderRadius: 4, overflow: 'hidden' },
-  scoreFill: { height: '100%', backgroundColor: colors.primary },
+  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  heroValue: { fontSize: 40, fontWeight: '800', color: colors.heading, letterSpacing: -1, marginTop: 4 },
+  heroTarget: { ...font.sm, color: colors.muted, marginTop: 2 },
+  ringBig: { alignItems: 'center' },
+  ringBigInnerWrap: {
+    width: 70, height: 12, backgroundColor: colors.bgSecondary,
+    borderRadius: 6, overflow: 'hidden',
+  },
+  ringBigFill: { height: '100%', backgroundColor: colors.primary },
+  ringBigPct: { fontSize: 14, fontWeight: '700', color: colors.primary, marginTop: 6 },
+  progressTrack: {
+    marginTop: spacing.md, height: 10, backgroundColor: colors.bg,
+    borderRadius: 5, overflow: 'hidden',
+  },
+  progressFill: { height: '100%', backgroundColor: colors.primary, borderRadius: 5 },
 
-  kpiRow: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.sm },
+  savedCard: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: colors.card, borderRadius: radius.card,
+    padding: spacing.lg, borderWidth: 1, borderColor: colors.border,
+    marginTop: spacing.md,
+  },
+  starBadge: {
+    width: 60, height: 60, borderRadius: 30,
+    backgroundColor: colors.primaryLight,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  savedValue: { fontSize: 32, fontWeight: '800', color: colors.heading, letterSpacing: -1, marginTop: 2 },
+  savedDesc: { ...font.sm, color: colors.muted, marginBottom: 6 },
+  starsRow: { flexDirection: 'row', gap: 3 },
+
+  kpiRow: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.md },
   kpi: {
     flex: 1, backgroundColor: colors.card, borderRadius: radius.card,
     padding: spacing.md, borderWidth: 1, borderColor: colors.border, gap: 4,
   },
-  kpiValue: { fontSize: 24, fontWeight: '700', color: colors.heading, marginTop: 4 },
-  kpiUnit: { ...font.sm, color: colors.muted, marginTop: -2 },
-  kpiLabel: { ...font.sm, color: colors.muted, marginTop: 4 },
+  kpiVal: { fontSize: 22, fontWeight: '800', color: colors.heading, marginTop: 4 },
+  kpiUnit: { ...font.sm, color: colors.muted },
+  kpiLabel: { ...font.sm, color: colors.muted },
 
-  sectionLabel: { ...font.label, color: colors.muted, marginTop: spacing.lg, marginBottom: spacing.md },
+  section: { ...font.label, color: colors.muted, marginTop: spacing.lg, marginBottom: spacing.sm },
 
-  barChart: {
+  chart: {
     flexDirection: 'row', gap: spacing.sm, height: 140,
     backgroundColor: colors.card, borderRadius: radius.card,
     padding: spacing.md, borderWidth: 1, borderColor: colors.border,
   },
   barCol: { flex: 1, alignItems: 'center', justifyContent: 'flex-end' },
   barTrack: {
-    width: 24, height: 90, backgroundColor: colors.bgSecondary,
-    borderRadius: 12, overflow: 'hidden', justifyContent: 'flex-end',
+    width: '100%', height: 90, backgroundColor: colors.bg,
+    borderRadius: 8, overflow: 'hidden', justifyContent: 'flex-end',
   },
-  barFill: { width: '100%', borderRadius: 12 },
-  barLabel: { fontSize: 10, color: colors.muted, marginTop: 6 },
+  barFill: { width: '100%', borderRadius: 8 },
+  barDay: { fontSize: 11, color: colors.muted, marginTop: 6, fontWeight: '600' },
+
+  targetLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
+  dot: { width: 10, height: 10, borderRadius: 5 },
+  targetLineText: { ...font.sm, color: colors.muted },
 
   obs: {
     flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm,
     backgroundColor: colors.card, borderRadius: radius.input,
-    padding: spacing.md, marginBottom: spacing.sm, borderWidth: 1, borderColor: colors.border,
+    padding: spacing.md, marginBottom: spacing.sm,
+    borderWidth: 1, borderColor: colors.border,
   },
   obsText: { flex: 1, color: colors.heading, fontSize: 14, lineHeight: 20 },
 });
