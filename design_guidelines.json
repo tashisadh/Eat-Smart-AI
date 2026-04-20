@@ -1,0 +1,159 @@
+{
+  "theme": "Light",
+  "archetype": "1_organic_earthy",
+  "design_philosophy": "Extreme simplicity, minimal choices, fast interaction, and behavioral nudging. Mobile-first app interface mapped to web layouts via max-w-md constraint. Focus on an 'Anti-Choice' UI where the app makes decisions for the user.",
+  "colors": {
+    "background": {
+      "main": "#FDFCF8",
+      "secondary": "#F3F2EB",
+      "card": "#FFFFFF"
+    },
+    "primary": {
+      "main": "#7B9679",
+      "hover": "#657E63",
+      "light": "#E9EFE8"
+    },
+    "accent": {
+      "terracotta": "#CD7A62",
+      "sand": "#DBCFB6"
+    },
+    "text": {
+      "heading": "#283227",
+      "body": "#5C665A",
+      "muted": "#8A9488"
+    },
+    "utility": {
+      "border": "#E3E0D8",
+      "success": "#7B9679",
+      "warning": "#E8A359",
+      "error": "#CD7A62"
+    }
+  },
+  "typography": {
+    "font_families": {
+      "heading": "Manrope",
+      "body": "DM Sans"
+    },
+    "scales": {
+      "h1": "text-4xl tracking-tight leading-none",
+      "h2": "text-2xl tracking-tight leading-none",
+      "h3": "text-xl tracking-tight leading-tight",
+      "body_lg": "text-lg leading-relaxed",
+      "body_base": "text-base leading-relaxed",
+      "body_sm": "text-sm leading-normal",
+      "label": "text-xs uppercase tracking-widest font-semibold"
+    }
+  },
+  "spacing_and_layout": {
+    "container": "max-w-md mx-auto min-h-screen relative overflow-hidden bg-[#FDFCF8]",
+    "padding": {
+      "screen": "px-6 py-8",
+      "card": "p-6",
+      "element_gap": "gap-4",
+      "section_gap": "gap-8"
+    },
+    "border_radius": {
+      "button": "rounded-2xl",
+      "card": "rounded-3xl",
+      "input": "rounded-xl",
+      "pill": "rounded-full"
+    }
+  },
+  "components": {
+    "button": {
+      "primary": "w-full h-14 bg-[#7B9679] text-white rounded-2xl font-semibold text-lg flex items-center justify-center transition-all hover:bg-[#657E63] active:scale-[0.98]",
+      "secondary": "w-full h-14 bg-[#F3F2EB] text-[#283227] rounded-2xl font-semibold text-lg flex items-center justify-center transition-all hover:bg-[#E3E0D8] active:scale-[0.98]",
+      "eat_now_fab": "h-16 px-8 bg-[#CD7A62] text-white rounded-full font-bold text-xl flex items-center justify-center shadow-[0_8px_24px_rgba(205,122,98,0.3)] transition-all hover:bg-[#B56752] active:scale-[0.98] mx-auto w-11/12 bottom-24 absolute z-40"
+    },
+    "card": {
+      "base": "bg-white rounded-3xl border border-[#E3E0D8] p-6 shadow-sm shadow-[#283227]/5"
+    },
+    "input": {
+      "base": "w-full h-14 bg-[#F3F2EB] rounded-xl px-4 text-[#283227] placeholder-[#8A9488] focus:outline-none focus:ring-2 focus:ring-[#7B9679]/50 transition-all border border-transparent focus:border-[#7B9679]"
+    },
+    "bottom_nav": {
+      "container": "absolute bottom-0 max-w-md mx-auto w-full h-20 bg-white/90 backdrop-blur-xl border-t border-[#E3E0D8] flex items-center justify-around px-2 z-50",
+      "item_active": "flex flex-col items-center gap-1 text-[#7B9679]",
+      "item_inactive": "flex flex-col items-center gap-1 text-[#8A9488] hover:text-[#5C665A]"
+    }
+  },
+  "screens": {
+    "onboarding": {
+      "layout": "flex flex-col justify-between min-h-screen pt-12 pb-8 px-6",
+      "instructions": "Simple step-by-step flow (Goal -> Diet -> Budget). Avoid native selects or dropdowns. Use massive, tap-friendly rectangular cards for 'Fat Loss', 'Muscle Gain', 'Maintenance' ensuring fast, friction-free input."
+    },
+    "login": {
+      "layout": "flex flex-col justify-center min-h-screen px-6",
+      "instructions": "Minimal inputs for Email/Password. Earthy greeting text. 'Continue' primary button."
+    },
+    "home": {
+      "layout": "flex flex-col gap-6 px-6 pt-12 pb-32 overflow-y-auto h-full",
+      "instructions": "Dynamic greeting at top. Daily meal plan checklist (Breakfast, Lunch, Dinner). Quick stats row (Water, Streak, Junk). The core feature is a massive prominent 'What should I eat now?' button styled as eat_now_fab hovering over the content. Include a dynamic smart nudge alert banner at the top."
+    },
+    "decision": {
+      "layout": "flex flex-col gap-6 px-6 pt-12 pb-8 h-full bg-[#FDFCF8]",
+      "instructions": "Focus screen (no bottom nav). Instantly shows 2-3 personalized meal options using large image cards. Display meal benefits (e.g., 'High Protein', 'Under Budget'). Includes massive 'I'll eat this' button and a secondary 'Show another' button."
+    },
+    "tracker": {
+      "layout": "flex flex-col gap-8 px-6 pt-12 pb-32 overflow-y-auto h-full",
+      "instructions": "Ultra-simple logging. Large Yes/No toggle pills for meals. Massive tap-based water counter with visual feedback. Simple Junk food toggle."
+    },
+    "insights": {
+      "layout": "flex flex-col gap-6 px-6 pt-12 pb-32 overflow-y-auto h-full",
+      "instructions": "Minimal data visibility. Large Weekly consistency score (out of 100). Highlight 'Calories saved' this week as a secondary massive number. Simple text-based patterns/observations."
+    },
+    "profile": {
+      "layout": "flex flex-col gap-6 px-6 pt-12 pb-32 overflow-y-auto h-full",
+      "instructions": "List of editable preferences (Goal, Diet, Budget). Notification toggles. Logout button."
+    }
+  },
+  "media": {
+    "breakfast_meals": [
+      {
+        "url": "https://images.pexels.com/photos/13428093/pexels-photo-13428093.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Minimalist flat lay of eggs and cherry tomatoes",
+        "context": "Decision screen - breakfast option"
+      },
+      {
+        "url": "https://images.pexels.com/photos/8108199/pexels-photo-8108199.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "A clean breakfast scene with blueberries, milk, and oats",
+        "context": "Decision screen - breakfast option 2"
+      }
+    ],
+    "lunch_dinner_meals": [
+      {
+        "url": "https://images.unsplash.com/photo-1762631383588-7c9df7e91e64?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDk1Nzh8MHwxfHNlYXJjaHwxfHxoZWFsdGh5JTIwZ3JhaW4lMjBib3dsJTIwZnJlc2glMjBzYWxhZHxlbnwwfHx8fDE3NzY3MjEwNzF8MA&ixlib=rb-4.1.0&q=85",
+        "description": "A wooden bowl filled with a healthy grain salad",
+        "context": "Decision screen - dinner option"
+      },
+      {
+        "url": "https://images.pexels.com/photos/19870646/pexels-photo-19870646.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Delicious grain bowl topped with fresh veggies and a poached egg",
+        "context": "Decision screen - lunch option"
+      },
+      {
+        "url": "https://images.pexels.com/photos/15795823/pexels-photo-15795823.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Vibrant quinoa salad topped with fresh avocado",
+        "context": "Decision screen - lunch option 2"
+      }
+    ]
+  },
+  "icons": {
+    "library": "lucide-react",
+    "instructions": "Use rounded, soft icons matching the organic theme. Stroke width 1.5. Key icons needed: Home, CheckSquare (Tracker), LineChart (Insights), User (Profile), Plus/Droplet (Water tracker)."
+  },
+  "interactions_and_motion": {
+    "buttons": "Active scale-[0.98] to feel tactile and physical. Never jump layout.",
+    "page_transitions": "Framer motion page transitions if possible, sliding laterally.",
+    "tracker_tap": "Haptic feedback simulation (visual pop or burst) on water counter increment."
+  },
+  "testing": {
+    "attributes_required": true,
+    "pattern": "data-testid='{role}-{context}'",
+    "examples": [
+      "data-testid='button-eat-now'",
+      "data-testid='nav-tracker'",
+      "data-testid='toggle-junk-food'"
+    ]
+  }
+}
