@@ -4,7 +4,7 @@ import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api';
 import { colors, font, radius, spacing, scoreColor } from '../../src/theme';
@@ -17,6 +17,7 @@ const MEAL_TYPES = [
 ];
 
 export default function Journal() {
+  const router = useRouter();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [addOpen, setAddOpen] = useState(false);
@@ -72,6 +73,9 @@ export default function Journal() {
             <Text style={styles.h1}>Journal</Text>
             <Text style={styles.sub}>Tap. Log. Done.</Text>
           </View>
+          <TouchableOpacity testID="scan-btn" style={styles.scanBtn} onPress={() => router.push('/scanner')} activeOpacity={0.85}>
+            <Ionicons name="barcode-outline" size={24} color={colors.primary} />
+          </TouchableOpacity>
           <TouchableOpacity testID="add-entry-btn" style={styles.addBtn} onPress={() => setAddOpen(true)} activeOpacity={0.9}>
             <Ionicons name="add" size={26} color={colors.bg} />
           </TouchableOpacity>
@@ -201,6 +205,11 @@ const styles = StyleSheet.create({
   addBtn: {
     width: 52, height: 52, borderRadius: 26, backgroundColor: colors.primary,
     alignItems: 'center', justifyContent: 'center',
+  },
+  scanBtn: {
+    width: 52, height: 52, borderRadius: 26, backgroundColor: colors.card,
+    borderWidth: 1, borderColor: colors.border,
+    alignItems: 'center', justifyContent: 'center', marginRight: 10,
   },
 
   calCard: {

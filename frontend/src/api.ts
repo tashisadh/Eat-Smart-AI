@@ -32,6 +32,7 @@ export const api = {
   updatePrefs: (prefs: any) => request<any>('/user/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),
 
   lookupFood: (query: string) => request<any>('/food/lookup', { method: 'POST', body: JSON.stringify({ query }) }),
+  barcodeFood: (barcode: string) => request<any>('/food/barcode', { method: 'POST', body: JSON.stringify({ barcode }) }),
   compare: (food_a: string, food_b: string) =>
     request<any>('/food/compare', { method: 'POST', body: JSON.stringify({ food_a, food_b }) }),
   logChoice: (chosen: any, rejected: any) =>
@@ -39,6 +40,8 @@ export const api = {
 
   journalAdd: (query: string, meal_type: string) =>
     request<any>('/journal', { method: 'POST', body: JSON.stringify({ query, meal_type }) }),
+  journalAddDirect: (food: any, meal_type: string) =>
+    request<any>('/journal/direct', { method: 'POST', body: JSON.stringify({ food, meal_type }) }),
   journalList: (date?: string) => request<any>(`/journal${date ? `?date=${date}` : ''}`),
   journalDelete: (id: string) => request<any>(`/journal/${id}`, { method: 'DELETE' }),
 

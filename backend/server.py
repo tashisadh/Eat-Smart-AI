@@ -6,6 +6,7 @@ import os
 import logging
 import json
 import re
+import asyncio
 from pathlib import Path
 from pydantic import BaseModel, Field, EmailStr
 from typing import List, Optional
@@ -13,6 +14,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 import bcrypt
 import jwt as pyjwt
+import httpx
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -88,6 +90,9 @@ class CompareIn(BaseModel):
     food_a: str  # free text
     food_b: str
 
+class BarcodeIn(BaseModel):
+    barcode: str
+
 class CompareResponse(BaseModel):
     food_a: FoodNutrition
     food_b: FoodNutrition
@@ -97,6 +102,11 @@ class JournalAddIn(BaseModel):
     query: str  # free text
     meal_type: str  # breakfast | lunch | snack | dinner
     date: Optional[str] = None  # YYYY-MM-DD
+
+class JournalAddDirectIn(BaseModel):
+    food: FoodNutrition
+    meal_type: str
+    date: Optional[str] = None
 
 class JournalEntry(BaseModel):
     id: str
@@ -340,6 +350,81 @@ async def food_lookup(data: FoodLookupIn, user=Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="Query required")
     return await ai_food_lookup(data.query.strip(), user.get("preferences") or {})
 
+async def barcode_lookup(barcode: str, user_ctx: dict) -> FoodNutrition:
+    """Resolve barcode via Open Food Facts, fall back to AI if not found."""
+    try:
+        url = f"https://world.openfoodfacts.org/api/v2/product/{barcode}.json"
+        async with httpx.AsyncClient(timeout=6) as hc:
+            r = await hc.get(url, headers={"User-Agent": "EatSmart/1.0"})
+            j = r.json()
+        if j.get("status") == 1 and j.get("product"):
+            p = j["product"]
+            name = p.get("product_name") or p.get("product_name_en") or "Scanned product"
+            brand = p.get("brands") or ""
+            display = f"{name}{f' · {brand}' if brand else ''}".strip()
+            n = p.get("nutriments") or {}
+            # Per serving if available, else per 100g
+            serving_g = p.get("serving_quantity")
+            try:
+                serving_g = float(serving_g) if serving_g else None
+            except Exception:
+                serving_g = None
+            def _g(key_ser, key_100):
+                v = n.get(key_ser)
+                if v is None:
+                    v100 = n.get(key_100)
+                    if v100 is None:
+                        return 0.0
+                    if serving_g:
+                        return float(v100) * (serving_g / 100.0)
+                    return float(v100)
+                return float(v)
+            kcal = _g("energy-kcal_serving", "energy-kcal_100g") or _g("energy_serving", "energy_100g") / 4.184
+            protein = _g("proteins_serving", "proteins_100g")
+            carbs = _g("carbohydrates_serving", "carbohydrates_100g")
+            fat = _g("fat_serving", "fat_100g")
+            sugars = _g("sugars_serving", "sugars_100g")
+            nova = p.get("nova_group")  # 1=unprocessed, 4=ultra-processed
+            if nova in (1, 2):
+                processed = "whole"
+            elif nova == 3:
+                processed = "minimally"
+            else:
+                processed = "ultra_processed"
+            # Score heuristic
+            goal = (user_ctx or {}).get("goal") or "maintenance"
+            score = 6
+            if processed == "ultra_processed": score -= 3
+            if processed == "whole": score += 2
+            if sugars > 15: score -= 2
+            if protein > 8: score += 1
+            if goal == "weight_loss" and kcal > 350: score -= 1
+            if goal == "weight_gain" and kcal > 250 and processed != "ultra_processed": score += 1
+            score = max(1, min(10, int(score)))
+            qty_desc = f"{int(serving_g)}g (1 serving)" if serving_g else "per 100g"
+            return FoodNutrition(
+                name=display,
+                quantity_desc=qty_desc,
+                calories=int(round(kcal)),
+                protein_g=round(protein, 1),
+                carbs_g=round(carbs, 1),
+                fat_g=round(fat, 1),
+                processed_level=processed,
+                score=score,
+                score_color=score_to_color(score),
+            )
+    except Exception as e:
+        logger.warning(f"Open Food Facts lookup failed for {barcode}: {e}")
+    # Fallback: ask AI with the barcode as query
+    return await ai_food_lookup(f"product with barcode {barcode}", user_ctx)
+
+@api_router.post("/food/barcode", response_model=FoodNutrition)
+async def food_barcode(data: BarcodeIn, user=Depends(get_current_user)):
+    bc = (data.barcode or "").strip()
+    if not bc or not bc.isdigit() or len(bc) < 6:
+        raise HTTPException(status_code=400, detail="Invalid barcode")
+    return await barcode_lookup(bc, user.get("preferences") or {})
+
 @api_router.post("/food/compare", response_model=CompareResponse)
 async def food_compare(data: CompareIn, user=Depends(get_current_user)):
     if not data.food_a.strip() or not data.food_b.strip():
@@ -384,6 +469,29 @@ async def journal_add(data: JournalAddIn, user=Depends(get_current_user)):
         "score": food.score,
         "score_color": food.score_color,
         "processed_level": food.processed_level,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    await db.journal.insert_one(dict(doc))
+    return JournalEntry(**{k: doc[k] for k in JournalEntry.model_fields.keys()})
+
+@api_router.post("/journal/direct", response_model=JournalEntry)
+async def journal_add_direct(data: JournalAddDirectIn, user=Depends(get_current_user)):
+    d = data.date or today_str()
+    f = data.food
+    doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "date": d,
+        "meal_type": data.meal_type,
+        "name": f.name,
+        "quantity_desc": f.quantity_desc,
+        "calories": f.calories,
+        "protein_g": f.protein_g,
+        "carbs_g": f.carbs_g,
+        "fat_g": f.fat_g,
+        "score": f.score,
+        "score_color": f.score_color,
+        "processed_level": f.processed_level,
         "created_at": datetime.now(timezone.utc).isoformat(),
     }
     await db.journal.insert_one(dict(doc))
