@@ -21,11 +21,11 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen
-        name="profile"
+        name="home"
         options={{
-          title: 'Profile',
-          tabBarIcon: ({ color, size }) => <Ionicons name="person-circle-outline" size={size} color={color} />,
-          tabBarButtonTestID: 'tab-profile',
+          title: 'Home',
+          tabBarIcon: ({ color, size }) => <Ionicons name="home-outline" size={size} color={color} />,
+          tabBarButtonTestID: 'tab-home',
         }}
       />
       <Tabs.Screen
@@ -50,6 +50,14 @@ export default function TabsLayout() {
           title: 'Insights',
           tabBarIcon: ({ color, size }) => <Ionicons name="stats-chart-outline" size={size} color={color} />,
           tabBarButtonTestID: 'tab-insights',
+        }}
+      />
+      <Tabs.Screen
+        name="profile"
+        options={{
+          title: 'Profile',
+          tabBarIcon: ({ color, size }) => <Ionicons name="person-circle-outline" size={size} color={color} />,
+          tabBarButtonTestID: 'tab-profile',
         }}
       />
     </Tabs>

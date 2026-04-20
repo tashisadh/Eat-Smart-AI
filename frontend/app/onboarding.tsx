@@ -60,7 +60,7 @@ export default function Onboarding() {
           diet,
           goal,
         });
-        router.replace('/(tabs)/profile');
+        router.replace('/(tabs)/home');
       } catch (e: any) {
         Alert.alert('Error', e.message || 'Could not save');
       } finally { setSaving(false); }

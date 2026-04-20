@@ -39,7 +39,7 @@ export default function Auth() {
         : await api.login(email.trim(), password);
       await setToken(res.token);
       if (!res.user.onboarded) router.replace('/onboarding');
-      else router.replace('/(tabs)/profile');
+      else router.replace('/(tabs)/home');
     } catch (e: any) {
       Alert.alert('Error', e.message || 'Something went wrong');
     } finally { setLoading(false); }

@@ -4,6 +4,7 @@ import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api';
 import CircularProgress from '../../src/CircularProgress';
@@ -26,7 +27,7 @@ export default function Compare() {
 
   const compare = async () => {
     if (!a.trim() || !b.trim()) return Alert.alert('Missing', 'Enter both foods with quantity (e.g., "80g Maggi" vs "2 rotis")');
-    setLoading(true); setResult(null); setLogged(false);
+    setLoading(true); setResult(null);
     try {
       const r = await api.compare(a.trim(), b.trim());
       setResult(r);
@@ -35,16 +36,31 @@ export default function Compare() {
     } finally { setLoading(false); }
   };
 
-  const reset = () => { setA(''); setB(''); setResult(null); setLogged(false); };
+  const reset = () => { setA(''); setB(''); setResult(null); };
 
-  const logChoice = async () => {
-    if (!result || result.winner === 'tie') return;
-    const chosen = result.winner === 'a' ? result.food_a : result.food_b;
-    const rejected = result.winner === 'a' ? result.food_b : result.food_a;
-    try {
-      await api.logChoice(chosen, rejected);
-      setLogged(true);
-    } catch (e: any) { Alert.alert('Error', e.message); }
+  const pickOption = (opt: 'a' | 'b') => {
+    if (!result) return;
+    const chosen = opt === 'a' ? result.food_a : result.food_b;
+    const rejected = opt === 'a' ? result.food_b : result.food_a;
+    const isWinner = result.winner === opt;
+    router.push({
+      pathname: '/(tabs)/journal',
+      params: {
+        prefill_name: chosen.name,
+        prefill_qty: chosen.quantity_desc,
+        prefill_calories: String(chosen.calories),
+        prefill_protein: String(chosen.protein_g),
+        prefill_carbs: String(chosen.carbs_g),
+        prefill_fat: String(chosen.fat_g),
+        prefill_score: String(chosen.score),
+        prefill_color: chosen.score_color,
+        prefill_processed: chosen.processed_level,
+        rejected_name: rejected.name,
+        rejected_calories: String(rejected.calories),
+        rejected_score: String(rejected.score),
+        is_winner: isWinner ? '1' : '0',
+      },
+    });
   };
 
   return (
@@ -114,22 +130,8 @@ export default function Compare() {
 
           {result && (
             <View style={styles.resultsWrap} testID="compare-results">
-              <ResultCard food={result.food_a} isWinner={result.winner === 'a'} tag="A" testID="result-a" />
-              <ResultCard food={result.food_b} isWinner={result.winner === 'b'} tag="B" testID="result-b" />
-
-              {result.winner !== 'tie' && (
-                <View style={styles.winnerBadge}>
-                  <Ionicons name="trophy" size={18} color={colors.bg} />
-                  <Text style={styles.winnerText}>
-                    {result.winner === 'a' ? result.food_a.name : result.food_b.name} wins
-                  </Text>
-                </View>
-              )}
-              {result.winner === 'tie' && (
-                <View style={[styles.winnerBadge, { backgroundColor: colors.warning }]}>
-                  <Text style={[styles.winnerText, { color: colors.bg }]}>It's a tie</Text>
-                </View>
-              )}
+              <ResultCard food={result.food_a} isWinner={result.winner === 'a'} tag="A" testID="result-a" onPick={() => pickOption('a')} />
+              <ResultCard food={result.food_b} isWinner={result.winner === 'b'} tag="B" testID="result-b" onPick={() => pickOption('b')} />
 
               {/* AI Recommendation */}
               {(result.ai_reasoning || result.ai_suggestion) && (
@@ -168,15 +170,12 @@ export default function Compare() {
                 </View>
               )}
 
-              <View style={styles.actionRow}>
-                <TouchableOpacity testID="log-choice-btn" style={styles.secondaryBtn} onPress={logChoice} disabled={logged || result.winner === 'tie'}>
-                  <Ionicons name={logged ? 'checkmark-circle' : 'bookmark-outline'} size={18} color={colors.primary} />
-                  <Text style={styles.secondaryBtnText}>{logged ? 'Choice logged' : 'Log this choice'}</Text>
-                </TouchableOpacity>
-                <TouchableOpacity testID="reset-btn" style={[styles.secondaryBtn, { flex: 0, paddingHorizontal: 16 }]} onPress={reset}>
-                  <Ionicons name="refresh" size={18} color={colors.primary} />
-                </TouchableOpacity>
-              </View>
+              <Text style={styles.tapHint}>Tap a card to log what you'll eat →</Text>
+
+              <TouchableOpacity testID="reset-btn" style={styles.resetBtn} onPress={reset}>
+                <Ionicons name="refresh" size={16} color={colors.muted} />
+                <Text style={styles.resetText}>Start over</Text>
+              </TouchableOpacity>
             </View>
           )}
 
@@ -187,15 +186,26 @@ export default function Compare() {
   );
 }
 
-function ResultCard({ food, isWinner, tag, testID }: any) {
+function ResultCard({ food, isWinner, tag, testID, onPick }: any) {
   const sColor = scoreColor(food.score);
   return (
-    <View style={[styles.resultCard, isWinner && styles.resultCardWin]} testID={testID}>
+    <TouchableOpacity
+      testID={testID}
+      style={[styles.resultCard, isWinner && styles.resultCardWin]}
+      onPress={onPick}
+      activeOpacity={0.9}
+    >
+      {isWinner && (
+        <View style={styles.bestBadge}>
+          <Ionicons name="star" size={11} color={colors.bg} />
+          <Text style={styles.bestBadgeText}>BEST CHOICE</Text>
+        </View>
+      )}
       <View style={styles.resultHeader}>
-        <View style={[styles.tagPill, { backgroundColor: isWinner ? colors.primary : colors.card }]}>
+        <View style={[styles.tagPill, { backgroundColor: isWinner ? colors.primary : colors.bgSecondary }]}>
           <Text style={[styles.tagText, { color: isWinner ? colors.bg : colors.body }]}>{tag}</Text>
         </View>
-        {isWinner && <Ionicons name="star" size={18} color={colors.warning} />}
+        <Ionicons name="chevron-forward" size={18} color={isWinner ? colors.primary : colors.muted} />
       </View>
       <Text style={styles.foodName}>{food.name}</Text>
       <Text style={styles.foodQty}>{food.quantity_desc}</Text>
@@ -220,7 +230,12 @@ function ResultCard({ food, isWinner, tag, testID }: any) {
           <Macro label="Fat" value={`${food.fat_g}g`} />
         </View>
       </View>
-    </View>
+      <View style={[styles.pickHint, isWinner && { backgroundColor: colors.primary }]}>
+        <Text style={[styles.pickHintText, isWinner && { color: colors.bg }]}>
+          {isWinner ? "I'll eat this" : 'Choose anyway'}
+        </Text>
+      </View>
+    </TouchableOpacity>
   );
 }
 
@@ -266,7 +281,31 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card, borderRadius: radius.card, padding: spacing.lg,
     borderWidth: 2, borderColor: colors.border,
   },
-  resultCardWin: { borderColor: colors.primary },
+  resultCardWin: {
+    borderColor: colors.primary,
+    shadowColor: colors.primary, shadowOpacity: 0.35, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 10,
+  },
+  bestBadge: {
+    position: 'absolute', top: -10, right: 16,
+    flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill,
+    zIndex: 2,
+  },
+  bestBadgeText: { color: colors.bg, fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  pickHint: {
+    marginTop: spacing.md, paddingVertical: 10,
+    backgroundColor: colors.bgSecondary, borderRadius: radius.pill,
+    alignItems: 'center',
+  },
+  pickHintText: { fontSize: 13, fontWeight: '700', color: colors.muted },
+
+  tapHint: { ...font.sm, color: colors.muted, textAlign: 'center', marginTop: 4, fontStyle: 'italic' },
+  resetBtn: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    paddingVertical: 12, marginTop: spacing.sm,
+  },
+  resetText: { color: colors.muted, fontSize: 13, fontWeight: '600' },
   resultHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: spacing.sm },
   tagPill: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },
   tagText: { fontSize: 12, fontWeight: '800' },

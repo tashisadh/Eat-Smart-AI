@@ -14,7 +14,7 @@ export default function Index() {
       try {
         const me = await api.me();
         if (!me.onboarded) router.replace('/onboarding');
-        else router.replace('/(tabs)/profile');
+        else router.replace('/(tabs)/home');
       } catch {
         await clearToken();
         router.replace('/auth');

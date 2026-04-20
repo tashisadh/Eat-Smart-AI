@@ -1,13 +1,14 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput,
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Modal, RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../../src/api';
 import CircularProgress from '../../src/CircularProgress';
+import FeedbackOverlay from '../../src/FeedbackOverlay';
 import { colors, font, radius, spacing, scoreColor } from '../../src/theme';
 
 const MEAL_TYPES = [
@@ -19,6 +20,7 @@ const MEAL_TYPES = [
 
 export default function Journal() {
   const router = useRouter();
+  const params = useLocalSearchParams<any>();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -28,6 +30,10 @@ export default function Journal() {
   const [adding, setAdding] = useState(false);
   const [user, setUser] = useState<any>(null);
 
+  // Prefill & feedback state from Compare screen
+  const [feedback, setFeedback] = useState<{ visible: boolean; variant: 'positive' | 'supportive'; title: string; body: string; accent?: string }>({ visible: false, variant: 'positive', title: '', body: '' });
+  const [pendingContext, setPendingContext] = useState<any>(null);
+
   const load = async () => {
     try {
       const [d, u] = await Promise.all([api.journalList(), api.me()]);
@@ -35,6 +41,45 @@ export default function Journal() {
       setUser(u);
     } finally { setLoading(false); setRefreshing(false); }
   };
+
+  // Detect prefill params from Compare -> open add sheet with prefilled food
+  useEffect(() => {
+    if (params?.prefill_name && typeof params.prefill_name === 'string') {
+      const qty = (params.prefill_qty as string) || '';
+      const nameText = params.prefill_name as string;
+      setQuery(qty ? `${qty} ${nameText}` : nameText);
+      const h = new Date().getHours();
+      setMealType(h < 11 ? 'breakfast' : h < 16 ? 'lunch' : h < 19 ? 'snack' : 'dinner');
+      setPendingContext({
+        food_a: {
+          name: params.prefill_name, quantity_desc: params.prefill_qty,
+          calories: parseInt(params.prefill_calories as string) || 0,
+          protein_g: parseFloat(params.prefill_protein as string) || 0,
+          carbs_g: parseFloat(params.prefill_carbs as string) || 0,
+          fat_g: parseFloat(params.prefill_fat as string) || 0,
+          score: parseInt(params.prefill_score as string) || 5,
+          score_color: (params.prefill_color as string) || 'yellow',
+          processed_level: (params.prefill_processed as string) || 'minimally',
+        },
+        rejected: {
+          name: params.rejected_name,
+          calories: parseInt(params.rejected_calories as string) || 0,
+          score: parseInt(params.rejected_score as string) || 5,
+        },
+        is_winner: params.is_winner === '1',
+      });
+      setAddOpen(true);
+      // Clear the params from the URL to avoid re-triggering
+      router.setParams({
+        prefill_name: undefined, prefill_qty: undefined, prefill_calories: undefined,
+        prefill_protein: undefined, prefill_carbs: undefined, prefill_fat: undefined,
+        prefill_score: undefined, prefill_color: undefined, prefill_processed: undefined,
+        rejected_name: undefined, rejected_calories: undefined, rejected_score: undefined,
+        is_winner: undefined,
+      } as any);
+    }
+  }, [params?.prefill_name]);
+
   useFocusEffect(useCallback(() => { load(); }, []));
 
   const addEntry = async () => {
@@ -42,6 +87,43 @@ export default function Journal() {
     setAdding(true);
     try {
       await api.journalAdd(query.trim(), mealType);
+
+      // If this came from a compare flow, log the choice and show feedback
+      if (pendingContext) {
+        const chosen = pendingContext.food_a;
+        const rejected = pendingContext.rejected;
+        if (pendingContext.is_winner) {
+          try {
+            await api.logChoice(chosen, {
+              name: rejected.name,
+              quantity_desc: '',
+              calories: rejected.calories,
+              protein_g: 0, carbs_g: 0, fat_g: 0,
+              processed_level: 'minimally',
+              score: rejected.score,
+              score_color: 'yellow',
+            });
+          } catch {}
+          const saved = Math.max(0, (rejected.calories || 0) - (chosen.calories || 0));
+          setFeedback({
+            visible: true, variant: 'positive',
+            title: saved > 0 ? `Nice, you saved ${saved} calories` : 'Solid pick',
+            body: saved > 0
+              ? `Instead of ${rejected.name}, you picked the smarter call. Keep compounding these wins.`
+              : `${chosen.name} is on-goal. Great call — stay consistent.`,
+            accent: '🔥',
+          });
+        } else {
+          setFeedback({
+            visible: true, variant: 'supportive',
+            title: "That's okay",
+            body: `Cheat days are part of the journey 👍  Balance it with a lighter next meal and you're back on track.`,
+            accent: '🫶',
+          });
+        }
+        setPendingContext(null);
+      }
+
       setQuery('');
       setAddOpen(false);
       await load();
@@ -164,6 +246,15 @@ export default function Journal() {
 
         <View style={{ height: 40 }} />
       </ScrollView>
+
+      <FeedbackOverlay
+        visible={feedback.visible}
+        variant={feedback.variant}
+        title={feedback.title}
+        body={feedback.body}
+        accent={feedback.accent}
+        onClose={() => setFeedback({ ...feedback, visible: false })}
+      />
 
       <Modal visible={addOpen} transparent animationType="slide" onRequestClose={() => setAddOpen(false)}>
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, justifyContent: 'flex-end' }}>
